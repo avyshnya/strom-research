@@ -71,7 +71,7 @@ import { MediaReader, recordOfFile, storeRel, mimeOfForm, type MediaFact, type M
 import { cleanTitle, closesCircle, familiesAsPartner, formatName, foundTitles, gedcomTitledName, markValue, parseName, primaryName, readMarkValue, sameName as sameWords, shownName, shownWith, titledName } from "./people.ts";
 import { canonicalize } from "./json.ts";
 import { askShorterNote, shorterAsked, shorterWaiting, SHORTER_ORIGIN } from "./shorternote.ts";
-import { appIdBlocks, entryOf, idsAdded, joinIds, livePerson, matchByIds, personIndex, withoutIds, type AddedIds, type IdBlock } from "./originalids.ts";
+import { appIdBlocks, entryOf, foreignIds, givesName, idsAdded, joinIds, livePerson, matchByIds, personIndex, withoutIds, type AddedIds, type IdBlock } from "./originalids.ts";
 import { recordsBySha } from "./shaindex.ts";
 import { APP_CROPS_FILE, cropOfObje, gedAppRecords, type AppCropKept, type AppItemLeft, type AppRecordsIn, type AppRefs, type PortraitIn } from "./apprecords.ts";
 import { applyHouseChange, gedHouses, givenHouses, jsonHouses, planHouses, undoHouseAdd, undoHouseEdit, type HouseChange, type SHouse } from "./housesync.ts";
@@ -1101,6 +1101,19 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
   // the imports of family trees the app names, and its marks of them: of the app's file alone — another program's
   // `_STROM_IMPORT` is never read (its values are all the import's of strom's own key, core/import.ts)
   const imports = fromApp.app ? importsOfHead(head) : undefined;
+  /**
+   * The IDs a record of the file carries (spec 066 K3.2): of the Strom app's file the blocks of an import its HEAD names
+   * (`1 _STROM_IMPORT Ix`), of any other program's file the bare level-1 ID lines that program wrote (`1 _UID`,
+   * `1 RIN` …) — what the research knows a person of such a tree by, its import having kept those lines on them
+   * (knownByIds). The research's own file carries its IDs in `_STROM_IMPORT` blocks, which it never reads back as the
+   * app's: it has no level-1 ID line, so nothing is read of it here either. An xref alone is no block: the key of a
+   * person the file brings is their xref already (`x:`).
+   */
+  const idsOf = (r: GedNode): IdBlock[] => {
+    if (imports) return appIdBlocks(r, (k) => imports.has(k), problems, r.xref!.replace(/@/g, ""));
+    const own = foreignIds(r, problems, (r.xref ?? "").replace(/@/g, ""));
+    return own?.ids.length ? [{ ids: own.ids }] : [];
+  };
   const markOf = (n: GedNode | undefined) => markUnder(n, imports);
   // the user's confirmations against the scan (spec 065): of the research's or the app's own file alone
   // the files of the app's tree (its OBJE): read one at a time, their bytes kept as they are read when a store is given
@@ -1186,8 +1199,14 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
       names.push(line);
       married.push(line);
     }
-    // a placeholder of the Strom app (an unknown parent drawn in the tree): nobody
-    if (!ours && !names.length) continue;
+    // the IDs they had in a family tree the app imported (its blocks of an import its HEAD names; never its level-1
+    // _UID), or — of another program's file — the IDs that program gave them (its bare level-1 _UID, RIN …)
+    const ids = idsOf(r);
+    // a placeholder of the Strom app (an unknown parent drawn in the tree): nobody — but a person another program's
+    // file gives an ID of its own is that tree's own person, named or not (MyHeritage writes an unknown parent as
+    // `1 NAME  //` with a `_UID`): kept, so that the research finds them by it (knownByIds) and their children stay in
+    // the family the research has instead of becoming children of nobody
+    if (!ours && !names.length && !ids.length) continue;
     // the name they are shown by (spec 024) as the app sees it: its birth name (the first), its one name after a marriage
     // (the last TYPE married, else the last _MARNM), else none — a mark missing says it only in the research's own file
     // — both surnames (spec 192, BOTH under any NAME): "both|<the key of its name after a marriage>", none without one
@@ -1223,8 +1242,6 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
     const nameEid = first ? parseNameEid(val(first, "_STROM_EID")) : undefined;
     const sexOwn = sex ? markOf(children(r, "SEX")[0]) : undefined;
     const sexMark = sex ? (sexOwn ?? markOf(r)) : undefined;
-    // the IDs they had in a family tree the app imported (its blocks of an import its HEAD names; never its level-1 _UID)
-    const ids = imports ? appIdBlocks(r, (k) => imports.has(k), problems, r.xref!.replace(/@/g, "")) : [];
     const media = placesOf(r, facts, { person: key });
     const emails = gedcomPersonContact(r, noteText).emails;
     const story = gedStory(r);
@@ -1295,6 +1312,8 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
           const { main: _main, ...own } = c;
           cites.push(own);
         }
+    // of the app's file alone: a family of another program's file is found by its partners, who are found by their own
+    // IDs (knownByIds) — its `1 _UID` would say nothing more, and no change of the research is written from it
     const famIds = imports && r.xref ? appIdBlocks(r, (k) => imports.has(k), problems, r.xref.replace(/@/g, "")) : [];
     const media = partners.length ? placesOf(r, facts, { family: partners }) : [];
     const story = gedStory(r);
@@ -3069,6 +3088,8 @@ export interface Identity {
  * A file of this research (its tree ID) is ours by the IDs it carries, whatever the names — a person renamed in the app
  * is a change of the name (found on Windows: people named "1", "2", "3", one renamed, all taken for strangers). Without
  * the tree ID our IDs with another person's name are not matched (another research's IDs, a file edited by hand).
+ * Another program's file says no ID of ours at all: its people are ours by the IDs that program gave them, found
+ * before this (knownByIds) — else the file of the very tree the research was made of is a file of strangers.
  */
 export function checkIdentity(tree: Tree, incoming: Snapshot, force = false): Identity {
   if (incoming.treeId && incoming.treeId !== tree.config.id)
@@ -3083,7 +3104,9 @@ export function checkIdentity(tree: Tree, incoming: Snapshot, force = false): Id
     if (key.startsWith("x:")) continue;
     // a person the app removed since (an older copy, another browser's) is ours too: never another person beside them
     const ours = resolve(tree, key) ?? removedOf(tree, key, true);
-    const alike = ours && (incoming.treeId === tree.config.id || ours.names.some((n) => p.names.some((m) => sameName(`${n.given} ${n.surname}`, m) || sharesWord(`${n.given} ${n.surname}`, m))));
+    // a person the file gives no name at all (MyHeritage writes an unknown parent as `1 NAME  //`; the research keeps
+    // them as "?") has nothing to compare: never a name of someone else's, so never a stranger by the name
+    const alike = ours && (incoming.treeId === tree.config.id || !givesName(p.names) || ours.names.some((n) => p.names.some((m) => sameName(`${n.given} ${n.surname}`, m) || sharesWord(`${n.given} ${n.surname}`, m))));
     if (ours && alike) matched++;
     else strangers.push(key);
   }
@@ -3705,6 +3728,11 @@ function planned(
   // what this tree of the app had when it last sent: an archive takes away only that (none sent yet: what it was given)
   const seen = mirror && incoming.appTree ? readSeen(tree.root, incoming.appTree) : undefined;
   const had = (list: "persons" | "facts" | "children", key: string) => !seen || seen[list].includes(key);
+  // whom of the research the file's people are by the IDs of the family tree they came in from: before the file is
+  // weighed at all — another program's file (MyHeritage, Ancestry, Family Tree Builder) carries no ID of the research,
+  // so until they are found this way every person of it is a stranger and the file is refused as another family tree
+  // (checkIdentity), --force taking the whole tree in beside itself
+  knownByIds(tree, incoming);
   const identity = checkIdentity(tree, incoming, opts.force);
   // the people removed whom the file still has by their ID — an older copy, another browser's that did not load the
   // research since (found on Mac: P0005 written beside the removed P0004): never new people; their family links stay in
@@ -3721,7 +3749,6 @@ function planned(
   let mended = timed("mend", () => mendAll(incoming, () => [incoming.head ? timed("given", () => snapshotAt(tree, incoming.head!)) : undefined, ours]));
   knownNewcomers(incoming, ours);
   renamedInPlace(incoming, ours);
-  knownByIds(tree, incoming);
   // the user's edits against the send this copy is a copy of (_STROM_SINCE) — else the research after the last send of
   // this tree of the app it wrote, else what the app was given
   // a send taken back, sent again: against the research as the undo left it (_STROM_HEAD is that, said by strom) — what
@@ -5999,9 +6026,14 @@ function renamedInPlace(incoming: Snapshot, ours: Snapshot): void {
 
 /**
  * People the file brings without our ID whom the research has by an ID of a family tree it imported (spec 066 K3.2:
- * the app's `_STROM_IMPORT` blocks, a strong ID — a UUID, FamilySearch's, an AFN, an EXID): ours when exactly one of
- * ours has it, the names are alike, the sexes and birth years agree, no other ID of the kind differs — and the one of
- * ours is not in the file already (then the file's stays a new person, never two of the file one of ours).
+ * the app's `_STROM_IMPORT` blocks, and the ID lines another program's file gives them itself — a strong ID: a UUID,
+ * FamilySearch's, an AFN, an EXID): ours when exactly one of ours has it, the names are alike, the sexes and birth
+ * years agree, no other ID of the kind differs — and the one of ours is not in the file already (then the file's stays
+ * a new person, never two of the file one of ours).
+ *
+ * Of another program's file this is the only way its people are ours at all: nothing in it says our IDs. So it runs
+ * before the file is weighed (checkIdentity), and before the file's strangers are matched by their name and their place
+ * in a family (knownNewcomers, renamedInPlace) — an ID the tree gave them says more than either.
  */
 function knownByIds(tree: Tree, incoming: Snapshot): void {
   const strangers = [...incoming.persons].filter(([key, p]) => key.startsWith("x:") && p.ids?.some((b) => !b.xid && b.ids.length));
