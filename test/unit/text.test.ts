@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldText, readable, tokens } from "../../src/core/text.ts";
+import { foldText, htmlText, readable, tokens } from "../../src/core/text.ts";
 import { roleWord } from "../../src/core/roles.ts";
 
 test("folding: diacritics go, letters that do not decompose are spelled out", () => {
@@ -56,4 +56,22 @@ test("folding the same text again (remembered): the same answer, composed or dec
   for (let i = 0; i < 60_000; i++) foldText(`Ř${i}`);
   assert.equal(foldText("Ř59999"), "r59999");
   assert.deepEqual(words.map(foldText), first);
+});
+
+test("htmlText: the text of another program's HTML — a line for a paragraph, escaped twice too; the text's own brackets stay", () => {
+  for (const [html, text] of [
+    ["<p style=\"margin: 0px;\">He was a weaver &mdash; in&nbsp;Lhota.</p>", "He was a weaver — in Lhota."],
+    ["First thing<div>Second thing</div>", "First thing\nSecond thing"],
+    ["<p>One<p>Two", "One\nTwo"],
+    ["Jan<br class=\"x\">Anna<br clear=\"all\" />Marie</br>Josef", "Jan\nAnna\nMarie\nJosef"],
+    ["<table><tr><td>Jan</td><td>1841</td></tr></table>", "Jan 1841"],
+    ["&amp;lt;p&amp;gt;Lhot&amp;aacute;k, 88 m&amp;sup2;&amp;lt;/p&amp;gt;", "Lhoták, 88 m²"],
+    ["&amp;quot;Bear&amp;quot; inn", "\"Bear\" inn"],
+    // no HTML: as it was
+    ["He wrote <a few words illegible> to his son", "He wrote <a few words illegible> to his son"],
+    ["Oženil se <s manželkou Annou> 1850", "Oženil se <s manželkou Annou> 1850"],
+    ["Joh<ann>es fili<a> Josephi", "Joh<ann>es fili<a> Josephi"],
+    ["Age < 60 & > 50; AT&T;  R&D", "Age < 60 & > 50; AT&T;  R&D"],
+  ] as const)
+    assert.equal(htmlText(html), text);
 });

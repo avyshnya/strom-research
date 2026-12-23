@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { GedWriter, joinText, splitParagraph } from "../../src/gedcom/lines.ts";
+import { parseGedcomText } from "../../src/gedcom/parse.ts";
 import { validateGedcom } from "../../src/gedcom/validate.ts";
 import { World, hasGit, readJsonFile } from "../helpers.ts";
 
@@ -629,4 +630,27 @@ test("the place records in the Strom file: _STROM_PLACE under each PLAC that is 
   } finally {
     w.cleanup();
   }
+});
+
+// Found on real data 2026-12-23: MyHeritage writes a line break of a note as it is, without a CONT — two hundred lines
+// of one file, nine thousand characters, were passed by.
+test("a note's line break written with no CONT (MyHeritage): the line goes on in the note, its CONC too — anywhere else no GEDCOM line, said", () => {
+  const { records, problems } = parseGedcomText(
+    ["0 HEAD", "0 @I1@ INDI", "1 NOTE <p>He went to school</p>", "<p>in Lhota, then", "", "12 May 1850 to Br", "2 CONC no</p>", "1 SEX M", "stray", "1 BIRT", "2 DATE 1841", "2 SOUR @S1@", "3 DATA", "4 TEXT Jan,", "son of Josef", "3 PAGE 7", "0 TRLR"].join("\n"),
+  );
+  const jan = records.find((r) => r.tag === "INDI")!;
+  const of = (n: typeof jan, tag: string) => n.children.find((c) => c.tag === tag)!;
+  assert.equal(of(jan, "NOTE").value, "<p>He went to school</p>\n<p>in Lhota, then\n12 May 1850 to Brno</p>");
+  assert.equal(of(jan, "SEX").value, "M", "a stray line is never a sex");
+  assert.deepEqual(problems, ["line 9: not a GEDCOM line"]);
+  const cite = of(of(jan, "BIRT"), "SOUR");
+  assert.equal(of(of(cite, "DATA"), "TEXT").value, "Jan,\nson of Josef");
+  assert.equal(of(cite, "PAGE").value, "7", "the lines after it where they belong");
+  // a line of the text that opens like a level and a tag, its "tag" no tag in capitals
+  const may = parseGedcomText(["0 HEAD", "0 @I1@ INDI", "1 NOTE He came to Brno on", "1 May 1850 and stayed", "2 sons followed him", "1 SEX M", "0 TRLR"].join("\n")).records[1]!;
+  assert.equal(of(may, "NOTE").value, "He came to Brno on\n1 May 1850 and stayed\n2 sons followed him");
+  assert.equal(of(may, "SEX").value, "M");
+  // a file written in small letters all through is read as it was
+  const small = parseGedcomText(["0 head", "0 @I1@ indi", "1 note one", "2 cont two", "1 sex M", "0 trlr"].join("\n")).records[1]!;
+  assert.equal(of(small, "NOTE").value, "one\ntwo");
 });

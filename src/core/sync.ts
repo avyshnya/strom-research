@@ -38,7 +38,7 @@ import { humanAge, normalizeAge } from "./age.ts";
 import { appAge, appDate } from "./appshapes.ts";
 import { dateYears } from "./gdate.ts";
 import { create, update } from "./records.ts";
-import { decodeText, foldText, safeFolderName } from "./text.ts";
+import { decodeText, foldText, htmlText, safeFolderName } from "./text.ts";
 import { decodeGedcom, decodingNote, looksLikeGedcom, saidEncoding, type DecodingNote, type GedcomDecoding } from "../gedcom/encoding.ts";
 import { hasHouseMark } from "./streets.ts";
 import { eventMarksOf, gedcomRole, participantRole, roleWord } from "./roles.ts";
@@ -71,7 +71,7 @@ import { MediaReader, recordOfFile, storeRel, mimeOfForm, type MediaFact, type M
 import { cleanTitle, closesCircle, familiesAsPartner, formatName, foundTitles, gedcomTitledName, markValue, parseName, primaryName, readMarkValue, sameName as sameWords, shownName, shownWith, titledName } from "./people.ts";
 import { canonicalize } from "./json.ts";
 import { askShorterNote, shorterAsked, shorterWaiting, SHORTER_ORIGIN } from "./shorternote.ts";
-import { appIdBlocks, entryOf, foreignIds, givesName, idsAdded, joinIds, livePerson, matchByIds, personIndex, withoutIds, type AddedIds, type IdBlock } from "./originalids.ts";
+import { appIdBlocks, entryOf, foreignIds, idsAdded, joinIds, livePerson, matchByIds, personIndex, withoutIds, type AddedIds, type IdBlock } from "./originalids.ts";
 import { recordsBySha } from "./shaindex.ts";
 import { APP_CROPS_FILE, cropOfObje, gedAppRecords, type AppCropKept, type AppItemLeft, type AppRecordsIn, type AppRefs, type PortraitIn } from "./apprecords.ts";
 import { applyHouseChange, gedHouses, givenHouses, jsonHouses, planHouses, undoHouseAdd, undoHouseEdit, type HouseChange, type SHouse } from "./housesync.ts";
@@ -403,6 +403,10 @@ export interface Snapshot {
    * 117 K1.4): the research deletes them too (core/sourceretract.ts) when the file may say so — never a source merely missing.
    */
   sourcesDeleted?: string[];
+  /** The program that wrote the file (its HEAD: 1 SOUR, 2 NAME), where it is neither the Strom app nor a research. */
+  program?: string;
+  /** Neither the Strom app nor a research wrote the file (its HEAD may not say who did). */
+  foreign?: true;
   /** The Strom app's version that wrote the file (its HEAD: 1 SOUR STROM, 2 VERS). */
   appVersion?: string;
   /** The data version of the Strom app's JSON the file is (its `version`): the gates of what it decides by it. */
@@ -1032,7 +1036,9 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
   // any other program's file nothing — its words never make the user a reader or a fact more than a lead (spec 022 O4)
   const trusted = fromApp.app || research;
   const notes = new Map(records.filter((r) => r.tag === "NOTE" && r.xref).map((r) => [r.xref!, r.value]));
-  const noteText = (n: GedNode) => (/^@[^@]+@$/.test(n.value.trim()) ? (notes.get(n.value.trim()) ?? "") : n.value);
+  const noteRaw = (n: GedNode) => (/^@[^@]+@$/.test(n.value.trim()) ? (notes.get(n.value.trim()) ?? "") : n.value);
+  // another program's notes are HTML now and then (MyHeritage's): their text; the app's and the research's as written
+  const noteText = trusted ? noteRaw : (n: GedNode) => htmlText(noteRaw(n));
   // the sources: ours by their REFN, the file's own by their xref
   const sources = new Map<string, SSource>();
   const sourceKeys = new Map<string, string>();
@@ -1080,7 +1086,11 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
     const date = importDate(val(n.children.find((c) => c.tag === "DATA"), "DATE"));
     const q = Number.parseInt(val(n, "QUAY") ?? "", 10);
     const main = /^y(es)?$/i.test(val(n, "_STROM_MAIN")?.trim() ?? "");
-    return { source: key, ...(page ? { page } : {}), ...(date ? { date } : {}), ...(q >= 0 && q <= 3 ? { quay: q } : {}), ...(main ? { main: true as const } : {}) };
+    const out: SCite = { source: key, ...(page ? { page } : {}), ...(date ? { date } : {}), ...(q >= 0 && q <= 3 ? { quay: q } : {}), ...(main ? { main: true as const } : {}) };
+    // the words of the record another program keeps at the citation (3 TEXT): what tells it from another one of the book
+    const said = trusted ? undefined : n.children.filter((c) => c.tag === "DATA").flatMap((d) => children(d, "TEXT")).map((t) => t.value.trim()).filter(Boolean).join("\n");
+    if (said) CITED_WORDS.set(out, said);
+    return out;
   };
   // who else a record names at a fact: a person of the file (resolved to their key once all are read), or a name
   const partsOf = (c: GedNode): SPart[] => {
@@ -1206,7 +1216,7 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
     // file gives an ID of its own is that tree's own person, named or not (MyHeritage writes an unknown parent as
     // `1 NAME  //` with a `_UID`): kept, so that the research finds them by it (knownByIds) and their children stay in
     // the family the research has instead of becoming children of nobody
-    if (!ours && !names.length && !ids.length) continue;
+    if (!ours && !names.length && (trusted || !ids.length)) continue;
     // the name they are shown by (spec 024) as the app sees it: its birth name (the first), its one name after a marriage
     // (the last TYPE married, else the last _MARNM), else none — a mark missing says it only in the research's own file
     // — both surnames (spec 192, BOTH under any NAME): "both|<the key of its name after a marriage>", none without one
@@ -1308,8 +1318,10 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
     // 3.30.0-beta.4 gives a family of one parent with more children a bare MARR carrying the family's citations
     if (!facts.some((f) => f.kind === "MARR"))
       for (const c of raw.filter((f) => f.kind === "MARR" && !facts.includes(f)).flatMap((f) => f.cites ?? []))
-        if (!cites.some((x) => x.source === c.source && x.page === c.page)) {
+        if (!cites.some((x) => x.source === c.source && x.page === c.page && CITED_WORDS.get(x) === CITED_WORDS.get(c))) {
           const { main: _main, ...own } = c;
+          const words = CITED_WORDS.get(c);
+          if (words) CITED_WORDS.set(own, words);
           cites.push(own);
         }
     // of the app's file alone: a family of another program's file is found by its partners, who are found by their own
@@ -1385,6 +1397,8 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
   // the sources the person deleted in the app (spec 117 K1.4): an older strom passes the lines by, as any mark it does not know
   const sourcesDeleted = head ? deletedSourcesOf(children(head, "_STROM_SOURCE_DELETED").map((n) => n.value ?? "")) : [];
   const appVersion = fromApp.app ? val(children(head!, "SOUR")[0], "VERS")?.trim() : undefined;
+  const by = trusted || !head ? undefined : children(head, "SOUR")[0];
+  const program = (val(by, "NAME")?.trim() || by?.value.trim())?.slice(0, 200);
   const surnames = head ? surnameMarksOf(head) : undefined;
   const lines = /^y(es)?$/i.test(val(head, "_STROM_LINES")?.trim() ?? "");
   // the houses the app keeps (its data version 27): only from the Strom app's file
@@ -1395,6 +1409,8 @@ export function readGedcom(text: string, lang = "en", opts: ReadOptions = {}): S
   return {
     format: "gedcom",
     ...(records.some((r) => (r.tag === "INDI" || r.tag === "FAM") && r.children.some((c) => c.tag === "_STORY")) ? { stories: true as const } : {}),
+    ...(program ? { program } : {}),
+    ...(trusted ? {} : { foreign: true as const }),
     ...(appVersion ? { appVersion } : {}),
     ...(appKeepsSourceFields(appVersion) ? { fieldsKept: true as const } : {}),
     ...(surnames ? { surnames } : {}),
@@ -3091,7 +3107,7 @@ export interface Identity {
  * Another program's file says no ID of ours at all: its people are ours by the IDs that program gave them, found
  * before this (knownByIds) — else the file of the very tree the research was made of is a file of strangers.
  */
-export function checkIdentity(tree: Tree, incoming: Snapshot, force = false): Identity {
+export function checkIdentity(tree: Tree, incoming: Snapshot, force = false, byIds: ReadonlySet<string> = new Set()): Identity {
   if (incoming.treeId && incoming.treeId !== tree.config.id)
     throw new UsageError(`this file is of another research (${incoming.treeId}), not of "${tree.config.name}"`, {
       hint: "open that research, or add the file as leads: strom intake <file>",
@@ -3104,9 +3120,9 @@ export function checkIdentity(tree: Tree, incoming: Snapshot, force = false): Id
     if (key.startsWith("x:")) continue;
     // a person the app removed since (an older copy, another browser's) is ours too: never another person beside them
     const ours = resolve(tree, key) ?? removedOf(tree, key, true);
-    // a person the file gives no name at all (MyHeritage writes an unknown parent as `1 NAME  //`; the research keeps
-    // them as "?") has nothing to compare: never a name of someone else's, so never a stranger by the name
-    const alike = ours && (incoming.treeId === tree.config.id || !givesName(p.names) || ours.names.some((n) => p.names.some((m) => sameName(`${n.given} ${n.surname}`, m) || sharesWord(`${n.given} ${n.surname}`, m))));
+    // a person found by the IDs their own program gave them is them, renamed there or with no name at all (MyHeritage
+    // writes an unknown parent as `1 NAME  //`; the research keeps them as "?")
+    const alike = ours && (incoming.treeId === tree.config.id || byIds.has(key) || ours.names.some((n) => p.names.some((m) => sameName(`${n.given} ${n.surname}`, m) || sharesWord(`${n.given} ${n.surname}`, m))));
     if (ours && alike) matched++;
     else strangers.push(key);
   }
@@ -3732,8 +3748,8 @@ function planned(
   // weighed at all — another program's file (MyHeritage, Ancestry, Family Tree Builder) carries no ID of the research,
   // so until they are found this way every person of it is a stranger and the file is refused as another family tree
   // (checkIdentity), --force taking the whole tree in beside itself
-  knownByIds(tree, incoming);
-  const identity = checkIdentity(tree, incoming, opts.force);
+  const byIds = knownByIds(tree, incoming);
+  const identity = checkIdentity(tree, incoming, opts.force, byIds);
   // the people removed whom the file still has by their ID — an older copy, another browser's that did not load the
   // research since (found on Mac: P0005 written beside the removed P0004): never new people; their family links stay in
   // their records (an undo, or the person taking them back, puts them there again), so the file's are left out here
@@ -3845,7 +3861,11 @@ function planned(
   const readings = new Map<string, ReadingCheck>();
   // a source the person deleted, and what cites it, never comes back with a file (spec 117 J6): each said instead
   for (const c of withholdDeleted(tree, incoming)) push(c);
+  // the records of another program's tree the research has as sources of its own already
+  const cited = knownCitations(tree, incoming);
+  joinTwins(incoming);
   const sources = planSources(tree, incoming, ours, base, push, readings, edits);
+  for (const id of cited) sources.set(id, id);
   const reads = readsFor(tree, incoming, sources, changes, readings);
   // the research's sources the file has at all (one it has nowhere the user removed in the app, or it never came)
   const inFile = new Set([...(incoming.sources?.keys() ?? [])].map((k) => sources.get(k) ?? k));
@@ -3944,10 +3964,34 @@ function planned(
       push({ kind: "origin.import", action: "user", person: id, name, text: p.sex, imported: { what: "sex", mark: p.sexMark } });
   };
   const factsDiff = (owner: { person?: string; family?: string; partners?: string[]; name?: string }, inc: SFact[], our: SFact[], was: SFact[] | undefined, isOurs: boolean, famCites?: SCite[], theirSaid = "") => {
+    // the words of an event or a school (`1 EVEN <text>`, `1 EDUC <text>`): the research has them, but gives them to no
+    // file (`our` is read of one, core/sync snapshotOfTree) — another program's file does. A fact of its with the very
+    // words of the research's is that fact; without this each came as new, a second one beside it
+    const wordsHere = (o: SFact) => (o.id && !o.value ? eventById(tree, o.id)?.value : undefined);
+    if (incoming.foreign)
+      inc = inc.map((f) => {
+        if (!f.value) return f;
+        const { value, ...bare } = f;
+        const words = exact(value);
+        const it = our.find((o) => factKey(o) === factKey(bare) && fold(o.label) === fold(f.label) && exact(wordsHere(o)) === words);
+        // (by its ID: of several of a name — two hobbies — the one of these words)
+        return it ? { ...bare, eid: it.id!.toUpperCase() } : f;
+      });
     const ourKeys = new Set(our.map(factKey));
     const baseKeys = new Set((was ?? []).map(factKey));
     const incKeys = new Set(inc.map(factKey));
     const used = new Set<string>();
+    // …and one of the same kind, name, day and place with other words: that fact with its text edited in the other
+    // program — the only one it can be, else a new one
+    const reworded = (f: SFact): SFact | undefined => {
+      if (!incoming.foreign || was || !f.value) return undefined;
+      const same = !(f.date || f.label) ? [] : our.filter((o) => wordsHere(o) && kindOf(o.kind) === kindOf(f.kind) && fold(o.label) === fold(f.label) && o.date === f.date && exact(o.place) === exact(f.place) && !incKeys.has(factKey(o)) && !used.has(factKey(o)));
+      if (same.length) return same.length === 1 ? same[0] : undefined;
+      // …or the very words, long enough to be of one fact alone, with its date or place made exact
+      const words = exact(f.value);
+      const alike = words.length < WORDS_ENOUGH ? [] : our.filter((o) => kindOf(o.kind) === kindOf(f.kind) && fold(o.label) === fold(f.label) && exact(o.value ?? wordsHere(o)) === words && !incKeys.has(factKey(o)) && !used.has(factKey(o)));
+      return alike.length === 1 ? alike[0] : undefined;
+    };
     const partsOf = (facts: SFact[] | undefined) => (facts ?? []).flatMap((fact) => (fact.parts ?? []).map((part) => ({ fact, part })));
     const [ourParts, baseParts, incParts] = [partsOf(our), partsOf(was), partsOf(inc)];
     /**
@@ -4100,6 +4144,8 @@ function planned(
       const theirs = linesOf(f.note);
       const same = (a: string[], b: string[]) => a.join("\n") === b.join("\n");
       if (same(theirs, exported) || (given && same(theirs, given))) return;
+      // another program's HTML the research keeps as its intake took it: by its text (the lines strom wrote beside it aside)
+      if (incoming.foreign && same(theirs, linesOf(htmlText(own.filter((l) => !STROM_NOTE_LINE.test(l)).join("\n"))))) return;
       // an event the app shares among people (spec 085) has one note there: what another copy of it in the research
       // says (as it is, as the app was given it) is none of the user's — one edit of the user's, never one per copy
       const copies = o.share ? [ours, ...(base ? [base] : [])].flatMap((s) => [...s.persons.values()].flatMap((x) => x.facts.filter((y) => y.share?.id === o.share!.id && y.id !== o.id).flatMap((y) => linesOf(y.note)))) : [];
@@ -4242,7 +4288,7 @@ function planned(
         shareDiff(f, paired);
         if (sure) noteDiff(f, paired);
         // facts alike (two events of a year, told apart by their names only) pair loosely: a source any of them cites is no news
-        const fresh = newCites(tree, f, mates, was?.filter((x) => factKey(x) === k) ?? [], sources, owner.family);
+        const fresh = newCites(tree, f, mates, was?.filter((x) => factKey(x) === k) ?? [], sources, owner.family, incoming.foreign);
         if (fresh.length) push({ kind: "fact.cite", action: "add", ...owner, fact: { ...f, cites: fresh }, was: paired, reads: fresh.some((c) => reads(c.source)) });
         mainDiff(f, paired);
         unciteDiff(f, paired);
@@ -4315,9 +4361,9 @@ function planned(
       const kind = kindOf(f.kind);
       // an edit of a fact there is one of: what it was; of a fact there may be more of (an occupation, a residence):
       // the one of its kind the file no longer has, as it was given — the only one, else the one it shares most with
-      const before = ONE.has(kind) ? (was ?? our).find((b) => kindOf(b.kind) === kind && !incKeys.has(factKey(b)) && !used.has(factKey(b))) : was ? editOf(f, was, inc, our) : undefined;
+      const before = ONE.has(kind) ? (was ?? our).find((b) => kindOf(b.kind) === kind && !incKeys.has(factKey(b)) && !used.has(factKey(b))) : was ? editOf(f, was, inc, our) : reworded(f);
       if (before) used.add(factKey(before));
-      const mine = before ? our.find((o) => kindOf(o.kind) === kind && (was ? factKey(o) === factKey(before) : true)) : undefined;
+      const mine = before && !was && !ONE.has(kind) ? before : before ? our.find((o) => kindOf(o.kind) === kind && (was ? factKey(o) === factKey(before) : true)) : undefined;
       // an edit of a fact of a kind there may be more of, whose value the research changed since it was given (a send
       // taken back put its own back): the one the research has in its place, the user's to decide — never a fact beside
       // it (found on Mac: two occupations after an undo, the app showing one)
@@ -4331,7 +4377,8 @@ function planned(
         }
       }
       if (!isOurs || !before) {
-        push({ kind: "fact.new", action: "add", ...owner, fact: f, ...((f.cites ?? []).some((c) => reads(c.source)) ? { reads: true } : {}) });
+        const had = KNOWN_AT.get(f);
+        push({ kind: "fact.new", action: "add", ...owner, fact: had ? { ...f, cites: [...(f.cites ?? []), ...had] } : f, ...((f.cites ?? []).some((c) => reads(c.source)) ? { reads: true } : {}) });
         continue;
       }
       if (!was) {
@@ -4429,7 +4476,8 @@ function planned(
   const notesDiff = (owner: { person?: string; family?: string; partners?: string[]; name?: string }, inc: string[] | undefined, said: string[], facts: SFact[], mine: Note[] | undefined, given: string[] | undefined, theirs: string) => {
     const words = new Set(wordsOf([...said, ...facts.map((f) => [f.place, f.value, f.label].join(" "))].join("\n")));
     // what the research says, and what the app was given (the base: a copy older than the research's edit is no edit)
-    const exactly = new Set(said.flatMap((t) => t.split(/\n+/)).map(noteLine).filter(Boolean));
+    // (another program's HTML, which the research may have as its intake took it: by its text too)
+    const exactly = new Set(said.flatMap((t) => (incoming.foreign ? [t, htmlText(t), ...t.split(/\n+/).map(htmlText)] : [t])).flatMap((t) => t.split(/\n+/)).map(noteLine).filter(Boolean));
     const sent = new Set((inc ?? []).flatMap((t) => t.split(/\n+/)).map(noteLine).filter(Boolean));
     // a note an older strom's intake cut (its first 499 characters and "…", by code point): the file giving the whole
     // note that begins so gives it back whole — no edit of the user's, only what was cut away. The older intake cut the
@@ -5565,6 +5613,135 @@ function citedLocators(tree: Tree, source: string): string[] {
   return [...out];
 }
 
+/** The words another program's file keeps at a citation (its DATA.TEXT): only to find the citation again, never written. */
+const CITED_WORDS = new WeakMap<SCite, string>();
+
+/** What a fact of another program's file cites that the research has already (knownCitations): its own where the fact is new. */
+const KNOWN_AT = new WeakMap<SFact, SCite[]>();
+
+/**
+ * The words of a text of another program, for a comparison: its HTML (MyHeritage writes its texts as pages, now and then
+ * escaped twice) and everything that is no letter or digit left out.
+ */
+function plainWords(s: string | undefined): string {
+  const t = htmlText(s ?? "").replace(/<\/?[a-z][^<>]*>|&[a-z]{2,8};/gi, " ");
+  return (t.normalize("NFKC").toLocaleLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).join(" ");
+}
+
+/** A page or words shorter than this say too little to be found inside a longer text ("12"): only the same whole. */
+const WORDS_ENOUGH = 12;
+
+/**
+ * The citations of another program's file the research has already, taken out of the file before it is planned. Such a
+ * program cites one source — a book, a register, a web site — many times over, each citation with its own page and the
+ * words of the record; the research keeps each of those records as a source of its own, and says in its note which source
+ * of the program's tree it was made of ("MyHeritage: S500051", the program and the source's xref). Neither the title nor
+ * the number of sources agrees, so every source of the file looked new and every citation of it too (found on real data
+ * 2026-12-23: 99 sources and over six hundred citations of a tree whose research had all but a dozen of them).
+ *
+ * The xref alone proves nothing (another program may number its sources anew in every file): a citation is known when
+ * the same person — or a couple they are of — cites a source made of that xref with the same page or the same words,
+ * and neither says otherwise (one of neither: a source of the same title). One of another page or with other words is
+ * news, and stays. A source left with no citation is none to bring. A known citation of a fact the research has not is
+ * the fact's all the same: kept for it (KNOWN_AT), as one of the research's own source — those sources come back.
+ */
+function knownCitations(tree: Tree, incoming: Snapshot): Set<string> {
+  const used = new Set<string>();
+  const word = incoming.program?.split(/\s+/)[0];
+  if (!word || !incoming.sources?.size) return used;
+  const made = new RegExp(`(?:^|[^\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*@?([\\p{L}\\p{N}_-]+)`, "giu");
+  /** the research's sources made of a source of that program's tree: their ID → its xref, and what they say */
+  const ours = new Map<string, { id: string; xrefs: Set<string>; title: string; words: string; url: string; locator: string }>();
+  for (const s of tree.list<Source>("source")) {
+    if (s.retracted || s.mergedInto) continue;
+    const xrefs = new Set(s.notes.flatMap((n) => [...n.text.matchAll(made)].map((m) => `x:${m[1]!}`)).filter((x) => incoming.sources!.has(x)));
+    if (xrefs.size) ours.set(s.id, { id: s.id, xrefs, title: plainWords(s.title), words: plainWords(s.transcript), url: plainWords(s.url), locator: plainWords(s.locator) });
+  }
+  if (!ours.size) return used;
+  const families = tree.list<Family>("family").filter((f) => !f.retracted && !f.mergedInto);
+  const citedBy = (people: readonly string[]) => {
+    const ids = new Set(people.filter((k) => !k.startsWith("x:")).map((k) => resolve(tree, k)?.id ?? k));
+    const recs: unknown[] = [...[...ids].map((id) => tree.get<Person>(id)), ...families.filter((f) => f.partners.some((p) => ids.has(p)))];
+    return [...new Set(recs.flatMap((r) => [...citedIn(r)]))].map((id) => ours.get(id)).filter((x) => !!x);
+  };
+  const within = (a: string, b: string) => !!a && (a === b || (a.length >= WORDS_ENOUGH && ` ${b} `.includes(` ${a} `)));
+  const knownTo = (people: readonly string[]) => {
+    const have = citedBy(people);
+    return (c: SCite): string | undefined => {
+      const page = plainWords(c.page);
+      const words = plainWords(CITED_WORDS.get(c));
+      const title = plainWords(incoming.sources!.get(c.source)?.title);
+      return have.find((s) => {
+        if (!s.xrefs.has(c.source)) return false;
+        if (!page && !words) return within(title, s.title) || within(s.title, title);
+        const samePage = [s.locator, s.title, s.words, s.url].some((t) => within(page, t)) || within(s.locator, page);
+        const sameWords = within(words, s.words) || within(s.words, words) || within(words, s.title);
+        // both say where, or what, and not the same: another record
+        return (samePage || sameWords) && !(page && s.locator && !samePage) && !(words && s.words && !sameWords);
+      })?.id;
+    };
+  };
+  const left = new Set<string>();
+  const dropped = new Set<string>();
+  const take = (o: { cites?: SCite[]; facts: SFact[] }, people: readonly string[], here: boolean) => {
+    const known = knownTo(people);
+    for (const x of [o, ...o.facts]) {
+      if (!x.cites) continue;
+      const [fresh, had]: [SCite[], SCite[]] = [[], []];
+      for (const c of x.cites) {
+        const id = known(c);
+        (id ? dropped : left).add(c.source);
+        if (!id) fresh.push(c);
+        else {
+          had.push({ ...c, source: id });
+          used.add(id);
+        }
+      }
+      // a couple the research has not: nothing of theirs is cited there yet
+      const cites = here ? fresh : [...fresh, ...had];
+      if (here && had.length && x !== o) KNOWN_AT.set(x as SFact, had);
+      if (cites.length) x.cites = cites;
+      else delete x.cites;
+    }
+  };
+  for (const [key, p] of incoming.persons) take(p, [key], true);
+  for (const f of incoming.families) take(f, f.partners, !!familyOfPartners(tree, f.partners));
+  const facts = [...incoming.persons.values(), ...incoming.families].flatMap((x) => x.facts);
+  for (const key of dropped) {
+    if (!left.has(key)) incoming.sources.delete(key);
+    else {
+      // its page and quality were its first citation's (citedDetails), now perhaps of a record that is no news: the next one's
+      const s = incoming.sources.get(key)!;
+      if (s.pageLine || s.structured) continue;
+      delete s.page;
+      delete s.date;
+      delete s.quay;
+      citedDetails(new Map([[key, s]]), facts);
+    }
+  }
+  return used;
+}
+
+/**
+ * The sources another program's file has twice, alike in everything the research keeps (MyHeritage writes one web site
+ * once for each way it was matched): one, the first, cited by all who cite any of them. Two would be made of them, and
+ * the next file's both found as the first — whoever cites the second without a source for ever.
+ */
+function joinTwins(incoming: Snapshot): void {
+  if (!incoming.foreign || !incoming.sources) return;
+  const first = new Map<string, string>();
+  const twin = new Map<string, string>();
+  for (const [key, { key: _key, fileId: _id, ...said }] of incoming.sources) {
+    const all = JSON.stringify(Object.entries(said).sort(([a], [b]) => (a < b ? -1 : 1)));
+    if (first.has(all)) twin.set(key, first.get(all)!);
+    else first.set(all, key);
+  }
+  if (!twin.size) return;
+  for (const o of [...incoming.persons.values(), ...incoming.families])
+    for (const x of [o, ...o.facts]) for (const c of x.cites ?? []) c.source = twin.get(c.source) ?? c.source;
+  for (const key of twin.keys()) incoming.sources.delete(key);
+}
+
 /**
  * The file's sources against the research's: each of the research (its REFN, or the same entry a sync took in
  * before), or new. Of the research's, what the user changed in the app since it was given — the app's own source
@@ -5652,6 +5829,8 @@ function planSources(tree: Tree, incoming: Snapshot, ours: Snapshot, base: Snaps
     const check = !mine && inc.reading ? checkReading(tree, inc.reading, inc.text) : undefined;
     // one the research has: the source it made of that entry before (a send the app has not had back yet), the same entry
     if (check?.ok) mine ??= live.find((s) => s.reading === check.id && s.readingEntry === check.entry!.id);
+    // (another program's: the one of the very words first — a site with no words is like any of its title)
+    if (incoming.foreign) mine ??= live.find((s) => exact(s.transcript) === exact(inc.text) && sameEntry(tree, s, pageOf(s), inc));
     mine ??= live.find((s) => sameEntry(tree, s, pageOf(s), inc));
     if (!mine) {
       if (check?.ok) readings.set(key, check);
@@ -5753,14 +5932,20 @@ function locatorsAt(tree: Tree, head: string, owner: string | undefined, eventId
   }
 }
 
-function newCites(tree: Tree, f: SFact, ours: SFact[], given: SFact[], sources: Map<string, string>, family?: string): SCite[] {
+function newCites(tree: Tree, f: SFact, ours: SFact[], given: SFact[], sources: Map<string, string>, family?: string, foreign?: boolean): SCite[] {
   const events = ours.map((o) => (o.id ? eventById(tree, o.id) : undefined)).filter((e): e is Event => !!e);
   if (!events.length) return [];
   const has = new Set([...events.flatMap((e) => e.citations.map((c) => c.source)), ...given.flatMap((g) => (g.cites ?? []).map((c) => c.source))]);
   // a couple: the Strom app keeps one list of the union's sources and gives them back under its marriage (its 3.9) —
   // what the family itself cites (the couple, a child's parents) is no news there
   if (family) for (const id of citedIn(tree.get<Family>(family))) has.add(id);
-  return (f.cites ?? []).filter((c) => !has.has(sources.get(c.source) ?? c.source));
+  // another program cites one book many times over, each time its page: another page of it is another record
+  const at = (id: string, page: string) =>
+    events.some((e) => e.citations.some((x) => x.source === id && entryKey(x.locator ?? tree.get<Source>(id)?.locator) === entryKey(page))) || (!!family && citedIn(tree.get<Family>(family)).has(id));
+  return (f.cites ?? []).filter((c) => {
+    const id = sources.get(c.source) ?? c.source;
+    return !has.has(id) || (!!foreign && !!c.page && !at(id, c.page));
+  });
 }
 
 /**
@@ -6035,17 +6220,19 @@ function renamedInPlace(incoming: Snapshot, ours: Snapshot): void {
  * before the file is weighed (checkIdentity), and before the file's strangers are matched by their name and their place
  * in a family (knownNewcomers, renamedInPlace) — an ID the tree gave them says more than either.
  */
-function knownByIds(tree: Tree, incoming: Snapshot): void {
+function knownByIds(tree: Tree, incoming: Snapshot): Set<string> {
+  const found = new Set<string>();
   const strangers = [...incoming.persons].filter(([key, p]) => key.startsWith("x:") && p.ids?.some((b) => !b.xid && b.ids.length));
-  if (!strangers.length) return;
+  if (!strangers.length) return found;
   const index = personIndex(tree);
   const taken = new Set([...incoming.persons.keys()].filter((k) => !k.startsWith("x:")).map((k) => livePerson(tree, tree.get<Person>(k))?.id ?? k));
   for (const [key, p] of strangers) {
     const born = p.facts.find((f) => kindOf(f.kind) === "BIRT" || kindOf(f.kind) === "BAPM");
     const years = dateYears(born?.date ?? "");
-    const hit = matchByIds(tree, index, { names: p.names, sex: p.sex, year: years.length ? Math.min(...years) : undefined, ids: p.ids!.flatMap((b) => (b.xid ? [] : b.ids)) }, taken).same;
+    const hit = matchByIds(tree, index, { names: p.names, sex: p.sex, year: years.length ? Math.min(...years) : undefined, ids: p.ids!.flatMap((b) => (b.xid ? [] : b.ids)), program: incoming.program }, taken).same;
     if (!hit || incoming.persons.has(hit)) continue;
     taken.add(hit);
+    found.add(hit);
     incoming.persons.delete(key);
     incoming.persons.set(hit, { ...p, key: hit });
     const re = (k: string) => (k === key ? hit : k);
@@ -6060,6 +6247,7 @@ function knownByIds(tree: Tree, incoming: Snapshot): void {
     for (const x of [...incoming.persons.values()].flatMap((q) => q.facts).concat(incoming.families.flatMap((f) => f.facts)))
       for (const part of x.parts ?? []) if (part.person === key) part.person = hit;
   }
+  return found;
 }
 
 /**
@@ -7466,7 +7654,7 @@ export function applySync(
     const out: Citation[] = [];
     for (const c of f?.cites ?? []) {
       const id = srcId(c.source);
-      if (id && !out.some((x) => x.source === id)) out.push({ source: id, ...(c.page ? { locator: c.page } : {}) });
+      if (id && !out.some((x) => x.source === id && (!incoming.foreign || (x.locator ?? "") === (c.page ?? "")))) out.push({ source: id, ...(c.page ? { locator: c.page } : {}) });
     }
     return out;
   };
@@ -7664,7 +7852,7 @@ export function applySync(
           // the research's fact cites the sources the user gave it in the app; their reading of a record makes a lead probable
           const mine = c.was?.id ? eventById(tree, c.was.id) : undefined;
           if (!owner || !mine || mine.retracted) break;
-          const add = citesOf(c.fact).filter((x) => !mine.citations.some((y) => y.source === x.source));
+          const add = citesOf(c.fact).filter((x) => !mine.citations.some((y) => y.source === x.source && (!incoming.foreign || (y.locator ?? "") === (x.locator ?? ""))));
           if (!add.length) break;
           const up = (mine.status === "lead" || mine.status === "possible") && add.some((x) => reading(x.source));
           // a reading the person gave it: the research's fact as the readers read it (surer only, never less)
@@ -7676,7 +7864,7 @@ export function applySync(
             op: "event.cite",
             summary: `${mine.id} cites ${add.map((x) => x.source).join(", ")}${to && !up ? ` — ${to}: read ${gr!.reads.join(", ")}` : up ? " — probable on the user's reading" : ""} (${reason})`,
           });
-          applied.push({ do: "event.cite", id: mine.id, before: JSON.stringify({ status: mine.status, sources: add.map((x) => x.source) }) });
+          applied.push({ do: "event.cite", id: mine.id, before: JSON.stringify({ status: mine.status, sources: add.map((x) => x.source), ...(incoming.foreign ? { at: add.map((x) => x.locator ?? "") } : {}) }) });
           toVerify(owner, add);
           toCheck(owner, gr);
           break;
@@ -9796,10 +9984,11 @@ export function undoSync(tree: Tree, input: SyncInput, kept?: UndoKept[]): numbe
         break;
       }
       case "event.cite": {
-        const b = JSON.parse(String(a.before ?? "{}")) as { status?: Event["status"]; sources?: string[] };
+        const b = JSON.parse(String(a.before ?? "{}")) as { status?: Event["status"]; sources?: string[]; at?: string[] };
         const owner = ownerOf(tree, a.id);
+        // (`at`: the page each was cited at — another page of the source, cited before, stays)
         if (owner)
-          update<Person | Family>(tree, owner.id, owner.type, (o) => ({ ...o, events: o.events.map((e) => (e.id === a.id ? { ...e, citations: e.citations.filter((c) => !b.sources?.includes(c.source)), ...(b.status ? { status: b.status } : {}) } : e)) }), {
+          update<Person | Family>(tree, owner.id, owner.type, (o) => ({ ...o, events: o.events.map((e) => (e.id === a.id ? { ...e, citations: e.citations.filter((c) => !b.sources?.some((s, i) => s === c.source && (!b.at || b.at[i] === (c.locator ?? "")))), ...(b.status ? { status: b.status } : {}) } : e)) }), {
             op: "event.cite",
             summary: `${a.id} cites no more ${(b.sources ?? []).join(", ")}: ${reason}`,
             reason,

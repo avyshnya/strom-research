@@ -142,3 +142,23 @@ test("word votes: Central letters vote 1250, Western companions 1252, undecided 
   assert.equal(guess("Jürgen Weiß, Bjørn", "windows-1252"), "windows-1252");
   assert.equal(guess("Matěj", "windows-1250"), "windows-1252");
 });
+
+// Found on real data 2026-12-23: MyHeritage cuts a long text by bytes, in the middle of a Cyrillic letter — hundreds of
+// letters of one file read as "��".
+test("a letter cut in two by a line split (n CONC): put together again, its lines where they were", () => {
+  const cut = (text: string, at: number, eol: string) => {
+    const b = Buffer.from(text, "utf8");
+    return Buffer.concat([Buffer.from(`0 HEAD${eol}1 CHAR UTF-8${eol}0 @I1@ INDI${eol}1 NOTE `), b.subarray(0, at), Buffer.from(`${eol}2 CONC `), b.subarray(at), Buffer.from(`${eol}1 SEX M${eol}0 TRLR${eol}`)]);
+  };
+  for (const eol of ["\n", "\r\n"])
+    for (const [text, at] of [["Лхотак, ткач", 3], ["aě", 2], ["a€b", 2], ["a€b", 3], ["a😀b", 2], ["a😀b", 4]] as const) {
+      const d = decodeGedcom(cut(text, at, eol));
+      assert.equal(d.unreadable, 0, `${text} cut at ${at}`);
+      assert.equal(val(parseGedcomText(d.text).records.find((r) => r.tag === "INDI"), "NOTE"), text);
+      assert.equal(d.text.split(eol).length, 8, "no line more or less");
+    }
+  // cut between two letters: nothing to mend; a half with no other half: unreadable, said as before
+  assert.equal(val(parseGedcomText(decodeGedcom(cut("Лхотак", 4, "\n")).text).records.find((r) => r.tag === "INDI"), "NOTE"), "Лхотак");
+  const half = Buffer.concat([Buffer.from("0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NOTE Лхотак"), Buffer.from([0xd0]), Buffer.from("\n2 CONC abc\n0 TRLR\n")]);
+  assert.equal(decodeGedcom(half).unreadable, 1);
+});

@@ -17,16 +17,31 @@ export interface GedNode {
 
 const LINE = /^\s*(\d{1,2})\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$/;
 
+/** The tags of a free text a person types over several lines: a line of theirs with no level goes on in it. */
+const TYPED = new Set(["NOTE", "TEXT", "DSCR"]);
+
 export function parseGedcomText(text: string): { records: GedNode[]; problems: string[] } {
   const problems: string[] = [];
   const records: GedNode[] = [];
   const stack: GedNode[] = [];
+  // the free text the last line was of, its own or a CONC/CONT of it: MyHeritage writes a line break in it as it is, with
+  // no CONT — the next row, whatever it looks like, is the text's (a row that opens as "12 May …" would else be level 12)
+  let typed: GedNode | undefined;
+  // whether that text's own tag was written in capitals: then "1 May 1850 …" below it is a line of the text, no tag MAY
+  let capitals = false;
+  const goesOn = (raw: string): boolean => {
+    if (!typed) return false;
+    const said = raw.replace(/@@/g, "@");
+    if (typed.raw !== undefined || said !== raw) typed.raw = `${typed.raw ?? typed.value}\n${raw}`;
+    typed.value += `\n${said}`;
+    return true;
+  };
   const rows = text.replace(/^﻿/, "").split(/\r\n|\r|\n/);
   rows.forEach((raw, i) => {
     if (!raw.trim()) return;
     const m = LINE.exec(raw);
-    if (!m) {
-      problems.push(`line ${i + 1}: not a GEDCOM line`);
+    if (!m || (typed && (Number(m[1]) > stack.length || (capitals && m[3] !== m[3]!.toUpperCase())))) {
+      if (!goesOn(raw)) problems.push(`line ${i + 1}: not a GEDCOM line`);
       return;
     }
     // "@@" is a literal "@" (5.5.1); a lone pointer value stays as it is.
@@ -47,6 +62,8 @@ export function parseGedcomText(text: string): { records: GedNode[]; problems: s
       stack[node.level] = parent;
       return;
     }
+    typed = TYPED.has(node.tag) && node.level > 0 && !/^@[^@\s]+@$/.test(rawValue) ? node : undefined;
+    capitals = !!typed && m[3] === node.tag;
     stack.length = node.level;
     if (node.level === 0) records.push(node);
     else {

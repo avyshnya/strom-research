@@ -196,6 +196,35 @@ export function unreadableLines(text: string, max = 3): number[] {
   return out;
 }
 
+/**
+ * UTF-8 bytes with the characters a line split cut in two put together again: a program that counts a line's length in
+ * bytes (MyHeritage) ends it in the middle of a letter and begins the next `n CONC ` with the rest of it — each half
+ * unreadable alone. The rest is moved back before the line break: every letter whole, every line where it was. Only
+ * where the halves make exactly one character; anything else stays as it is (and is said as unreadable).
+ */
+function joinSplitChars(bytes: Uint8Array): Uint8Array {
+  let out: Uint8Array | undefined;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    const need = b >= 0xc2 && b <= 0xdf ? 2 : b >= 0xe0 && b <= 0xef ? 3 : b >= 0xf0 && b <= 0xf4 ? 4 : 0;
+    if (!need) continue;
+    let cut = i + 1;
+    while (cut < i + need && (bytes[cut]! & 0xc0) === 0x80) cut++;
+    const missing = i + need - cut;
+    if (!missing || (bytes[cut] !== 0x0a && bytes[cut] !== 0x0d)) continue;
+    // the line break and the head of the next line, ASCII all of it: "\r\n3 CONC "
+    const head = /^(?:\r\n|\r|\n)[ \t]*\d{1,2} CONC /.exec(Buffer.from(bytes.buffer, bytes.byteOffset + cut, Math.min(32, bytes.length - cut)).toString("latin1"))?.[0].length;
+    if (!head) continue;
+    const rest = bytes.subarray(cut + head, cut + head + missing);
+    if (rest.length < missing || !rest.every((x) => (x & 0xc0) === 0x80) || (bytes[cut + head + missing]! & 0xc0) === 0x80) continue;
+    out ??= Uint8Array.from(bytes);
+    out.set(rest, cut);
+    out.set(bytes.subarray(cut, cut + head), cut + missing);
+    i = cut + head + missing - 1;
+  }
+  return out ?? bytes;
+}
+
 function decodeAs(bytes: Uint8Array, encoding: GedcomEncoding): string {
   if (encoding === "ansel") return decodeAnsel(bytes);
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -203,7 +232,7 @@ function decodeAs(bytes: Uint8Array, encoding: GedcomEncoding): string {
   if (encoding === "utf-16le") return b.subarray(0, b.length & ~1).toString("utf16le").replace(/^\uFEFF/, "");
   if (encoding === "utf-16be") return Buffer.from(b.subarray(0, b.length & ~1)).swap16().toString("utf16le").replace(/^\uFEFF/, "");
   // TextDecoder drops a UTF-8 BOM by itself
-  return new TextDecoder(encoding).decode(bytes);
+  return new TextDecoder(encoding).decode(encoding === "utf-8" ? joinSplitChars(bytes) : bytes);
 }
 
 /**
@@ -234,7 +263,10 @@ export function decodeGedcom(bytes: Uint8Array): GedcomDecoding {
   if (le || be || sixteen) return result(be || (!le && bytes[0] === 0) ? "utf-16be" : "utf-16le", le || be ? "content" : "declared");
   const named = DECLARED[charset];
   if (!nonAscii) return result(named ?? "utf-8", named ? "declared" : "content");
-  const utf8 = utf8Shape(bytes);
+  // a letter a line split cut in two is UTF-8 all the same, never a sign of a code page — of a file that says it is
+  // UTF-8 or has a whole letter of it (two bytes of a code page about a line break may look like one)
+  const asIs = utf8Shape(bytes);
+  const utf8 = named === "utf-8" || asIs.good ? utf8Shape(joinSplitChars(bytes)) : asIs;
   // valid UTF-8; or a UTF-8 file with a stray byte or two (its letters UTF-8 all through): UTF-8, the stray bytes said
   // as unreadable — never the whole file read in a code page it is not in
   if (!utf8.bad || utf8.good > utf8.bad) return result("utf-8", named === "utf-8" ? "declared" : "content");

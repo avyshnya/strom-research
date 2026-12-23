@@ -209,3 +209,48 @@ export function decodeText(buf: Uint8Array): string {
   if (b.length >= 4 && b[0] === 0 && ascii(b[1]) && b[2] === 0 && ascii(b[3])) return be(0);
   return b.toString("utf8").replace(/^﻿/, "");
 }
+
+/** The tags a text of another program is written with (MyHeritage, Geni): anything else in < > is the text's own. */
+const TAGS = "p|br|hr|div|span|font|a|b|i|u|s|em|strong|small|big|sub|sup|strike|center|pre|code|blockquote|q|cite|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption|h[1-6]|img|linkurl";
+/** What may stand in a tag after its name: attributes with their values, never words ("<a few words illegible>"). */
+const ATTRS = "(?:\\s+[\\w:-]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s\"'<>]+))";
+// (an <a> of no attribute is no link: "fili<a>", a reader's own bracket)
+const TAG = new RegExp(`<(?!a>)/?(?:${TAGS})${ATTRS}*\\s*/?>`, "gi");
+const LINE_TAG = new RegExp(`</?(?:p|div|br|hr|blockquote|ul|ol|li|dl|dt|dd|table|tr|h[1-6]|pre|center)${ATTRS}*\\s*/?>`, "gi");
+const CELL_TAG = new RegExp(`</?(?:td|th)${ATTRS}*\\s*/?>`, "gi");
+const ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", shy: "",
+  laquo: "«", raquo: "»", lsaquo: "‹", rsaquo: "›", lsquo: "‘", rsquo: "’", sbquo: "‚", ldquo: "“", rdquo: "”", bdquo: "„",
+  ndash: "–", mdash: "—", minus: "−", hellip: "…", bull: "•", middot: "·", deg: "°", sect: "§", para: "¶", dagger: "†",
+  copy: "©", reg: "®", trade: "™", times: "×", plusmn: "±", frac12: "½", frac14: "¼", frac34: "¾", euro: "€", pound: "£",
+  szlig: "ß", aelig: "æ", AElig: "Æ", oelig: "œ", OElig: "Œ", oslash: "ø", Oslash: "Ø", sup1: "¹", sup2: "²", sup3: "³", ordm: "º", ordf: "ª", micro: "µ",
+};
+const ACCENTS: Record<string, string> = { grave: "\u0300", acute: "\u0301", circ: "\u0302", tilde: "\u0303", uml: "\u0308", ring: "\u030A", caron: "\u030C", cedil: "\u0327" };
+const ENTITY = /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z])(grave|acute|circ|tilde|uml|ring|caron|cedil)|([a-z][a-z0-9]{1,7}));/gi;
+
+/**
+ * The text of a note another program writes as HTML ("<p>He was a weaver &mdash; in Lhota</p>"): a line for a
+ * paragraph, its tags left out, its entities as characters. A text escaped twice (its tags as "&amp;lt;p&amp;gt;") is
+ * read again. A text with neither a tag nor an entity comes back as it was; an entity not known stays as written.
+ */
+export function htmlText(s: string): string {
+  let t = s;
+  for (let i = 0; i < 3; i++) {
+    const next = t
+      .replace(LINE_TAG, "\n")
+      .replace(CELL_TAG, " ")
+      .replace(TAG, "")
+      .replace(ENTITY, (m, dec: string | undefined, hex: string | undefined, letter: string | undefined, accent: string | undefined, name: string | undefined) => {
+        const code = dec ? Number(dec) : hex ? Number.parseInt(hex, 16) : undefined;
+        if (code !== undefined) return code === 0xa0 ? " " : code >= 0x20 && code <= 0x10ffff && !(code >= 0x7f && code <= 0x9f) && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : m;
+        if (letter) return (letter + ACCENTS[accent!.toLowerCase()]!).normalize("NFC");
+        return ENTITIES[name!] ?? ENTITIES[name!.toLowerCase()] ?? m;
+      });
+    if (next === t) break;
+    t = next;
+    // once is enough, unless what was escaped is HTML itself
+    if (!new RegExp(TAG.source, "i").test(t) && !new RegExp(ENTITY.source, "i").test(t)) break;
+  }
+  if (t === s) return s;
+  return t.split("\n").map((l) => l.replace(/[ \t\u00A0]+/g, " ").trim()).filter(Boolean).join("\n");
+}
