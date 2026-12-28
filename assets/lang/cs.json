@@ -1248,6 +1248,8 @@
   "log.offline.set": "Práce mimo linie, větev – {who}: jak se zkoumá",
   "log.offline.answer": "Návrh linie pro větev – {who}: odpovězeno",
   "log.site.entered": "Web rodokmenu – zapsáno tam: {who}",
+  "log.site.hold": "Na web se zatím nezapisuje: {n}",
+  "log.site.release": "Na web se znovu zapíše: {n}",
   "log.site.compare": "Soubor z webu porovnán: {n} údajů tam je jako ve výzkumu",
   "log.suggest.close": "Navržená linie – {who}: zavřeno",
   "log.suggest.reopen": "Navržená linie – {who}: znovu nabídnuto",

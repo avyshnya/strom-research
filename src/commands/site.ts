@@ -1,21 +1,23 @@
-// strom site status · list · entered · compare — what of the research is on the family tree's web site (MyHeritage …)
+// strom site status · next · entered · hold · compare · list — what of the research is on the family tree's web site (MyHeritage …)
 // already and what is to be entered there by hand (core/site.ts).
 
 import fs from "node:fs";
 import { register } from "../cli/registry.ts";
 import { lines, table, truncate } from "../cli/format.ts";
 import { UsageError } from "../core/errors.ts";
-import type { Family, Person } from "../core/model.ts";
-import { ownerSaid, readSite, siteCompare, siteCount, siteEntered, siteLines, siteNamed, type SiteLine, type SiteState } from "../core/site.ts";
+import type { Family, Person, Source } from "../core/model.ts";
+import { ownerSaid, readSite, siteCompare, siteCount, siteEntered, siteHold, siteLines, siteNamed, siteNext, type SiteFields, type SiteLine, type SiteStage, type SiteStand, type SiteState } from "../core/site.ts";
 import type { Tree } from "../core/tree.ts";
 
 const SAID: Record<SiteState, string> = { there: "there", new: "to enter", changed: "to change", sources: "to add the source", gone: "to take off" };
 /** People listed at most, unless --all. */
 const LISTED = 20;
 
-function lineOf(l: SiteLine): string[] {
+const STAGE: Record<SiteStage, string> = { enter: "to enter", entered: "entered, no file of the site has said so yet", confirmed: "confirmed", held: "held" };
+
+function lineOf(l: SiteStand & { stage?: SiteStage; why?: string }): string[] {
   const was = l.state === "changed" ? `there: ${truncate(l.there || "(nothing)", 100)}` : "";
-  return [`  ${l.key}`, l.kind, `${SAID[l.state]}${l.entered && l.state === "there" ? " (said, no file of the site yet)" : ""}`, l.status ?? "", truncate(l.said || "(nothing more)", 120), [was, l.add?.length ? `sources: ${l.add.join(", ")}` : ""].filter(Boolean).join(" · ")];
+  return [`  ${l.key}`, l.kind, l.stage === "held" ? `held — ${l.why}` : l.stage && l.state === "there" ? STAGE[l.stage] : SAID[l.state], l.status ?? "", truncate(l.said || "(nothing more)", 120), [was, l.add?.length ? `sources: ${l.add.join(", ")}` : ""].filter(Boolean).join(" · ")];
 }
 
 const byOwner = (all: readonly SiteLine[]) => {
@@ -28,6 +30,35 @@ const countSaid = (ls: readonly SiteLine[]) => {
   const c = siteCount(ls);
   return c.left ? `${c.left} of ${c.all} not on the site as here` : `all ${c.all} on the site`;
 };
+
+const FIELD: Record<keyof SiteFields, string> = { date: "date", place: "place", house: "house", value: "text", label: "name of the fact" };
+
+/** The members of a family in words, from "child P0003, partner P0001". */
+const membersSaid = (tree: Tree, said: string) => said.split(", ").filter(Boolean).map((x) => { const [as, id] = x.split(" "); return `${as} ${ownerSaid(tree, id!)}`; });
+
+/** What to do at the site for one thing, field by field. */
+function toDo(tree: Tree, l: SiteLine): string[] {
+  const head = `  ${l.key}  ${l.kind}`;
+  if (l.state === "gone") return [`${head}  take off: ${l.there || l.said}`];
+  const out: string[] = [];
+  if (l.kind === "FAMILY") {
+    const [here, there] = [l.said, l.there ?? ""].map((x) => x.split(", ").filter(Boolean)) as [string[], string[]];
+    const list = (word: string, xs: string[]) => (xs.length ? [`    ${word}: ${membersSaid(tree, xs.join(", ")).join("; ")}`] : []);
+    out.push(`${head}  who belongs to the family`, ...list("there and right", here.filter((x) => there.includes(x))), ...list("add", here.filter((x) => !there.includes(x))), ...list("take out of the family (never delete the person)", there.filter((x) => !here.includes(x))));
+  } else if (l.state === "changed" && l.fields && l.has) {
+    out.push(`${head}  change`);
+    for (const k of Object.keys(FIELD) as (keyof SiteFields)[])
+      if ((l.fields[k] ?? "") !== (l.has[k] ?? "")) out.push(`    ${FIELD[k]}: ${l.has[k] || "(empty)"} → ${l.fields[k] || "(empty)"}`);
+  } else if (l.state === "changed") out.push(`${head}  change`, `    ${l.there || "(empty)"} → ${l.said}`);
+  else if (l.state === "sources") out.push(`${head}  there: ${l.said || "(nothing more)"} — add only the source`);
+  else if (l.fields) out.push(`${head}  new`, ...(Object.keys(FIELD) as (keyof SiteFields)[]).filter((k) => l.fields![k]).map((k) => `    ${FIELD[k]}: ${l.fields![k]}`));
+  else out.push(`${head}  new`, `    ${l.said}`);
+  for (const id of l.add ?? []) {
+    const s = tree.get<Source>(id);
+    out.push(`    source ${id}: ${[s?.title, s?.locator, s?.callNumber, s?.url].filter(Boolean).join(" · ")}`);
+  }
+  return out;
+}
 
 const never = (tree: Tree) => !Object.keys(readSite(tree).marks).length;
 const FIRST = "no file of the site read yet: strom site compare <its GEDCOM export> says what is there already";
@@ -45,17 +76,70 @@ register(
       const n = (s: SiteState) => all.filter((l) => l.state === s).length;
       const owners = byOwner(all.filter((l) => l.state !== "there"));
       const file = readSite(tree).file;
+      const at = (s: SiteStage) => all.filter((l) => l.stage === s).length;
+      const stages = { enter: at("enter"), entered: at("entered"), confirmed: at("confirmed"), held: at("held") };
+      const why = new Map<string, number>();
+      for (const l of all) if (l.why) { const w = l.why.replace(/^not decided: .*/u, "not decided (an open hypothesis or conflict)").replace(/^entered \d+ times/u, "entered again and again"); why.set(w, (why.get(w) ?? 0) + 1); }
       const count = { there: n("there"), new: n("new"), changed: n("changed"), sources: n("sources"), gone: n("gone") };
       return {
         text: lines(
           never(tree) ? FIRST : undefined,
-          `on the site as here: ${count.there}`,
-          `to enter: ${count.new} · to change: ${count.changed} · to add a source: ${count.sources} · to take off: ${count.gone}`,
-          `of ${[...owners.keys()].filter((o) => o.startsWith("P")).length} people and ${[...owners.keys()].filter((o) => o.startsWith("F")).length} families`,
+          `to enter: ${stages.enter} → entered: ${stages.entered} → confirmed: ${stages.confirmed}`,
+          `held: ${stages.held}${why.size ? ` — ${[...why].sort((a, b) => b[1] - a[1]).map(([w, x]) => `${x} ${w}`).join("; ")}` : ""}`,
+          `not on the site as here: ${count.new} new · ${count.changed} changed · ${count.sources} without a source · ${count.gone} to take off, of ${[...owners.keys()].filter((o) => o.startsWith("P")).length} people and ${[...owners.keys()].filter((o) => o.startsWith("F")).length} families`,
           file ? `the site's last file read: ${file.day ? `of ${file.day}` : file.at.slice(0, 10)}` : undefined,
         ),
-        data: { ...count, owners: owners.size, ...(file ? { file } : {}) },
+        data: { ...count, stages, held: Object.fromEntries(why), owners: owners.size, ...(file ? { file } : {}) },
       };
+    },
+  },
+  {
+    path: ["site", "next"],
+    summary: "The one person (or family) to enter on the family tree's web site now: which field, what stands there, what it is to be",
+    group: "people",
+    tree: true, quotes: true,
+    description:
+      "Nothing is to be chosen: strom says who is next and what of theirs. What the research is sure of goes to the site\n" +
+      "(proven, probable), nothing an open hypothesis or conflict is of; the research's value is the right one. The same\n" +
+      "one comes again until it is said to be entered (strom site entered) or held (strom site hold).",
+    examples: ["strom site next", "strom site next --json"],
+    run(ctx) {
+      const tree = ctx.tree();
+      if (never(tree)) return { text: FIRST, data: { next: null } };
+      const next = siteNext(tree);
+      if (!next) return { text: "nothing is to be entered now: strom site status says what is held and why", data: { next: null } };
+      const relation = (next.add ?? []).map((a) => `${a.as} of ${a.of.map((x) => ownerSaid(tree, x)).join(" & ")}`);
+      return {
+        text: lines(
+          `${ownerSaid(tree, next.owner)}${next.ids.length ? ` — on the site ${next.ids.join(", ")}` : ""}`,
+          next.add ? `  not on the site yet: add as ${relation.join("; ")}` : undefined,
+          ...next.lines.flatMap((l) => toDo(tree, l)),
+          `entered and looked at on the page: strom site entered ${next.lines.map((l) => l.key).join(" ")}`,
+          `cannot be entered: strom site hold <E…|P….N|F…> --why "…"`,
+          `after this one: ${next.left.things} things of ${next.left.owners} more`,
+        ),
+        data: { next: { ...next, lines: next.lines.map((l) => ({ ...l, todo: toDo(tree, l).map((x) => x.trim()) })) } },
+      };
+    },
+  },
+  {
+    path: ["site", "hold"],
+    summary: "Hold a thing back from the family tree's web site, with why (--off: let it go again)",
+    group: "people",
+    tree: true,
+    writes: true,
+    description: "For the value it has now: once the research has another one, it is to be entered again by itself.",
+    args: [{ name: "what", description: "facts (E…), names (P….N), families (F…) or whole people (P…)", required: true, variadic: true }],
+    options: [
+      { name: "why", type: "string", value: "text", description: "why it is not to be entered" },
+      { name: "off", type: "boolean", description: "to be entered again" },
+    ],
+    examples: ['strom site hold E0001 --why "the site takes no such date"', "strom site hold E0001 --off"],
+    run(ctx, { args, opts }) {
+      const why = typeof opts.why === "string" ? opts.why.trim() : "";
+      if (!why && !opts.off) throw new UsageError("say why it is not to be entered: --why \"…\"", { code: "reason.missing" });
+      const held = siteHold(ctx.tree(), args, why, !!opts.off);
+      return { text: held.length ? table(held.map(lineOf)) : opts.off ? "none of it was held" : "all of it is on the site already", data: { items: held } };
     },
   },
   {
@@ -75,7 +159,7 @@ register(
       const tree = ctx.tree();
       const some = args.length ? siteNamed(tree, args, true) : siteLines(tree).filter((l) => l.state !== "there");
       const owners = [...byOwner(some)];
-      const shown = args.length || opts.all ? owners : owners.slice(0, LISTED);
+      const shown = args.length || opts.all || ctx.json ? owners : owners.slice(0, LISTED);
       return {
         text: lines(
           never(tree) ? FIRST : undefined,

@@ -710,6 +710,8 @@ export const PHRASES = {
   "log.offline.set": "Work off the lines, the branch of {who}: how it is researched",
   "log.offline.answer": "A line proposed for the branch of {who}: answered",
   "log.site.entered": "The family tree's web site – entered there: {who}",
+  "log.site.hold": "Held back from the web site: {n}",
+  "log.site.release": "Let go to the web site again: {n}",
   "log.site.compare": "The web site's file compared: {n} things there as in the research",
   "log.suggest.close": "A suggested line, {who}: closed",
   "log.suggest.reopen": "A suggested line, {who}: offered again",

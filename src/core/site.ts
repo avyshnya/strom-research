@@ -11,13 +11,18 @@
 // from the site says so — it outweighs the word: what was said to be entered and is not in a later file is to be entered
 // again). Kept in <tree>/quality/site.json, written whole as a sealed operation of the tree like quality/offline.json:
 // nothing of the records themselves changes, the history and strom history back take it back.
+//
+// The way of each thing is one line, and only this file says where on it a thing stands (stageOf): to enter → entered
+// (somebody entered it and looked) → confirmed (a file of the site has it); not in that file: to enter again. What the
+// research is not sure of is held, with why: it goes on by itself once the research decides it. The research is always
+// right: where the site says another value, that one is old.
 
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { UsageError } from "./errors.ts";
 import { idOrder } from "./idorder.ts";
 import { readJsonIfExists, stringifyCanonical } from "./json.ts";
-import type { Citation, Event, Family, Name, Person, Source } from "./model.ts";
+import type { Citation, Conflict, Event, Family, Hypothesis, Name, Person, Source } from "./model.ts";
 import { nameEid } from "./namestatus.ts";
 import { displayName, familiesAsPartner, primaryName } from "./people.ts";
 import { citedWords, kindOf, ONE, siteSnapshot, treeFileText, type SCite, type SFact, type Snapshot, type SPerson } from "./sync.ts";
@@ -35,12 +40,23 @@ export interface SiteMark {
   said: string;
   /** The sources of the research that are cited there (none: none). */
   cites?: string[];
+  /** Another value there, by its fields (a fact the site's file says otherwise). */
+  has?: SiteFields;
 }
+
+/** A fact by the fields it is entered in. */
+export interface SiteFields { date?: string; place?: string; house?: string; value?: string; label?: string }
+
+/** Held by somebody's word, for this value only: another one is looked at anew. */
+export interface SiteHold { mark: string; why: string; at: string }
 
 export interface SiteFile {
   marks: Record<string, SiteMark>;
   /** The last file of the site read: when, its own day. */
   file?: { at: string; day?: string };
+  held?: Record<string, SiteHold>;
+  /** How many times a thing said to be entered was not in a later file. */
+  back?: Record<string, number>;
 }
 
 /** new: not there; changed: another value there; sources: a source of it is not there; gone: taken back here, still there. */
@@ -58,14 +74,27 @@ export interface SiteItem {
   cites: string[];
   /** Taken back in the research. */
   gone?: true;
+  /** A fact by its fields. */
+  fields?: SiteFields;
 }
 
-export interface SiteLine extends SiteItem {
+/** Where a thing is on its way to the site: waiting to be entered, entered (said), confirmed (a file of the site), held. */
+export type SiteStage = "enter" | "entered" | "confirmed" | "held";
+
+export interface SiteLine extends SiteStand {
+  stage: SiteStage;
+  /** Why it is held. */
+  why?: string;
+}
+
+export interface SiteStand extends SiteItem {
   state: SiteState;
   /** What the site has, where it is not what the research has. */
   there?: string;
   /** The sources to add there. */
   add?: string[];
+  /** What the site has by its fields, where a file of it said so. */
+  has?: SiteFields;
   /** When somebody said it was entered, and no file has borne it out yet. */
   entered?: string;
 }
@@ -84,8 +113,16 @@ function sourcesOf(tree: Tree, cites: readonly Citation[] | undefined): string[]
 const saidOf = (e: Pick<Event, "date" | "place" | "house" | "value" | "label"> | SFact) => [e.label, e.date, e.place, e.house, e.value].filter(Boolean).join(" · ");
 const nameSaid = (n: Pick<Name, "given" | "surname">) => `${n.given} ${n.surname}`.replace(/\s+/gu, " ").trim();
 
+const fieldsOf = (e: SiteFields): SiteFields => Object.fromEntries((["date", "place", "house", "value", "label"] as const).filter((k) => e[k]).map((k) => [k, e[k]]));
+
+/** A Ukrainian or Russian patronymic after a given name. */
+const PATRONYMIC = /(?<=\S)\s+\p{Lu}[\p{Ll}'’ʼ]*(?:ович|[еєйо]вич|[ьлм]ич|ліч|[іїое]вна|ична)$/u;
+/** A name as the site's own fields have it: the given name alone — whose child they are says the rest. */
+const siteName = (n: Pick<Name, "given" | "surname">) => nameSaid({ given: n.given.trim().replace(PATRONYMIC, ""), surname: n.surname });
+
 function factItem(tree: Tree, owner: string, e: Event): SiteItem {
   return {
+    fields: fieldsOf(e),
     key: e.id, owner, kind: e.kind, said: saidOf(e), cites: sourcesOf(tree, e.citations),
     mark: short([e.kind, e.date ?? "", e.place ?? "", e.house ?? "", e.value ?? "", e.label ?? ""]),
     ...(e.status ? { status: e.status } : {}),
@@ -98,11 +135,16 @@ const bare = (e: Event) => e.kind === "MARR" && !saidOf(e);
 
 const noName = (n: Pick<Name, "given" | "surname">) => !/[\p{L}\p{N}]/u.test(nameSaid(n));
 
+const nameMark = (n: Name) => short(["NAME", n.given, n.surname, n.prefix ?? "", n.suffix ?? "", n.kind === "married" ? "married" : ""]);
+
 function nameItems(tree: Tree, p: Person): { item: SiteItem; name: Name }[] {
   const first = primaryName(p);
-  return p.names.filter((n) => !noName(n)).map((name) => {
-    const mark = short(["NAME", name.given, name.surname, name.prefix ?? "", name.suffix ?? "", name.kind === "married" ? "married" : ""]);
-    return { name, item: { key: name === first ? nameEid(p) : `${nameEid(p)}-${mark}`, owner: p.id, kind: "NAME", said: nameSaid(name), mark, cites: sourcesOf(tree, name.citations), ...(name.status ? { status: name.status } : {}) } };
+  const form = (n: Name) => `${words(siteName(n))}|${n.kind === "married" ? "married" : ""}`;
+  const names = p.names.filter((n) => !noName(n));
+  // two names the site would have alike are one there: the first of them
+  return names.filter((n) => n === first || (form(n) !== form(first) && names.find((m) => m !== first && form(m) === form(n)) === n)).map((name) => {
+    const mark = nameMark(name);
+    return { name, item: { key: name === first ? nameEid(p) : `${nameEid(p)}-${mark}`, owner: p.id, kind: "NAME", said: siteName(name), mark, cites: sourcesOf(tree, name.citations), ...(name.status ? { status: name.status } : {}) } };
   });
 }
 
@@ -133,7 +175,7 @@ export function siteItems(tree: Tree, r: Person | Family): SiteItem[] {
 
 export function readSite(tree: Tree): SiteFile {
   const f = readJsonIfExists<Partial<SiteFile>>(path.join(tree.root, ...SITE_FILE.split("/")));
-  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}) };
+  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.held ? { held: f.held } : {}), ...(f?.back ? { back: f.back } : {}) };
 }
 
 function writeSite(tree: Tree, next: SiteFile, op: { op: string; targets: string[]; summary: string }): void {
@@ -141,18 +183,102 @@ function writeSite(tree: Tree, next: SiteFile, op: { op: string; targets: string
 }
 
 /** How a thing of the research stands on the site by its mark. */
-export function siteLine(item: SiteItem, m: SiteMark | undefined): SiteLine | undefined {
+export function siteLine(item: SiteItem, m: SiteMark | undefined): SiteStand | undefined {
   if (item.gone) return m ? { ...item, state: "gone", there: m.said, ...(m.entered ? { entered: m.entered } : {}) } : undefined;
   if (!m) return { ...item, state: "new", ...(item.cites.length ? { add: item.cites } : {}) };
   const add = item.cites.filter((c) => !m.cites?.includes(c));
   const rest = { ...(m.entered ? { entered: m.entered } : {}), ...(add.length ? { add } : {}) };
-  if (m.mark !== item.mark) return { ...item, ...rest, state: "changed", there: m.said };
+  if (m.mark !== item.mark) return { ...item, ...rest, state: "changed", there: m.said, ...(m.has ? { has: m.has } : {}) };
   return { ...item, ...rest, state: add.length ? "sources" : "there" };
+}
+
+/** Sure enough to be shown to others on the site. */
+const SURE = new Set(["proven", "probable"]);
+/** Entered so many times and never in the site's file: entering it again changes nothing. */
+const TRIES = 2;
+
+/** What the research has not decided: of whom an open hypothesis or an open conflict is. */
+function undecided(tree: Tree): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const add = (id: string, by: string) => out.set(id, [...new Set([...(out.get(id) ?? []), by])]);
+  for (const h of tree.list<Hypothesis>("hypothesis"))
+    if (live(h) && h.state === "open") for (const id of [...h.subject, ...h.variants.flatMap((v) => v.linked ?? [])]) add(id, h.id);
+  for (const c of tree.list<Conflict>("conflict")) if (live(c) && c.state === "open") for (const id of c.subject) add(id, c.id);
+  return out;
+}
+
+const isOn = (marks: Record<string, SiteMark>, p: Person) => !!marks[nameEid(p)] || p.events.some((e) => marks[e.id]);
+
+/** Where a thing is on its way, by rule alone: nobody sets it but by entering, by a file of the site or by a hold. */
+function stageOf(tree: Tree, l: SiteStand, r: Person | Family, f: SiteFile, open: Map<string, string[]>): SiteLine {
+  if (l.state === "there") return { ...l, stage: l.entered ? "entered" : "confirmed" };
+  const held = (why: string): SiteLine => ({ ...l, stage: "held", why });
+  const said = f.held?.[l.key];
+  if (said && said.mark === l.mark) return held(said.why);
+  if ((f.back?.[l.key] ?? 0) >= TRIES) return held(`entered ${f.back![l.key]} times, the site's file never had it`);
+  // whose it is, and for a family whoever is or was put in it
+  const whose = l.kind === "FAMILY" ? [l.owner, ...new Set(`${l.said} ${l.there ?? ""}`.match(/P\p{N}{4,}/gu) ?? [])] : [l.owner, l.key];
+  const by = [...new Set(whose.flatMap((id) => open.get(id) ?? []))].sort(idOrder);
+  if (by.length) return held(`not decided: ${by.join(", ")}`);
+  if (!live(r)) return held("the whole record was taken back: taken off the site by hand");
+  if (l.state === "gone") return { ...l, stage: "enter" };
+  if (l.kind !== "FAMILY" && !SURE.has(l.status ?? "")) return held(l.status ? `not sure enough: ${l.status}` : "nobody said how sure it is");
+  if (r.type === "person") {
+    // the research has the site's name too, as another one of theirs: which is the first is the research's to say
+    if (l.kind === "NAME" && l.state === "changed" && r.names.some((n) => nameSaid(n) === l.there)) return held("the research has the site's name as another name of theirs: say which is the first");
+    if (l.key !== nameEid(r) && !isOn(f.marks, r)) {
+      const name = nameItems(tree, r)[0]?.item;
+      if (!name || !SURE.has(name.status ?? "")) return held("the person is not on the site and their name is held");
+    }
+  }
+  return { ...l, stage: "enter" };
+}
+
+/** The relatives of a person by the families nothing open is of. */
+function relativesOf(families: readonly Family[], open: Map<string, string[]>, id: string, on: (id: string) => boolean): { as: "child" | "partner"; of: string[] }[] {
+  return families.filter((f) => !open.has(f.id)).flatMap((f): { as: "child" | "partner"; of: string[] }[] => {
+    const partners = f.partners.filter((p) => p !== id && on(p));
+    if (!partners.length) return [];
+    return f.partners.includes(id) ? [{ as: "partner", of: partners }] : f.children.some((c) => c.person === id) ? [{ as: "child", of: partners }] : [];
+  });
+}
+
+/** Everyone who is on the site or can be added there, each as a relative of somebody before them. */
+function withinReach(tree: Tree, site: SiteFile, open: Map<string, string[]>): Set<string> {
+  const people = tree.list<Person>("person").filter(live);
+  const families = tree.list<Family>("family").filter(live);
+  const out = new Set(people.filter((p) => isOn(site.marks, p)).map((p) => p.id));
+  const waiting = people.filter((p) => {
+    const name = out.has(p.id) ? undefined : nameItems(tree, p)[0]?.item;
+    const l = name && siteLine(name, site.marks[name.key]);
+    return !!l && stageOf(tree, l, p, site, open).stage === "enter";
+  });
+  for (let again = true; again; ) {
+    again = false;
+    for (const p of waiting)
+      if (!out.has(p.id) && relativesOf(families, open, p.id, (x) => out.has(x)).length) {
+        out.add(p.id);
+        again = true;
+      }
+  }
+  return out;
 }
 
 /** Of these people and families (none: all) everything, each with how it stands on the site. */
 export function siteLines(tree: Tree, of?: readonly (Person | Family)[]): SiteLine[] {
-  const { marks } = readSite(tree);
+  const site = readSite(tree);
+  const { marks } = site;
+  const open = undecided(tree);
+  let reach: Set<string> | undefined;
+  const put = (l: SiteStand, r: Person | Family) => {
+    const s = stageOf(tree, l, r, site, open);
+    // (looked at only for those who are not on the site themselves)
+    const far = s.stage === "enter" && (r.type === "person" ? [r.id] : [...r.partners, ...r.children.map((c) => c.person)]).some((id) => {
+      const p = tree.get<Person>(id);
+      return !!p && live(p) && !isOn(marks, p) && !(reach ??= withinReach(tree, site, open)).has(id);
+    });
+    out.push(far ? { ...s, stage: "held", why: r.type === "person" ? "nobody of theirs is on the site to add them to" : "somebody of the family cannot be on the site yet" } : s);
+  };
   const all = of ?? [...tree.list<Person>("person"), ...tree.list<Family>("family")].filter((r) => !r.mergedInto).sort((a, b) => idOrder(a.id, b.id));
   const out: SiteLine[] = [];
   const seen = new Set<string>();
@@ -160,12 +286,13 @@ export function siteLines(tree: Tree, of?: readonly (Person | Family)[]): SiteLi
     for (const i of siteItems(tree, r)) {
       seen.add(i.key);
       const l = siteLine(i, marks[i.key]);
-      if (l) out.push(l);
+      if (l) put(l, r);
     }
     // another name of theirs taken back since: only its mark is left
+    if (r.type === "person") for (const n of r.names) seen.add(`${nameEid(r)}-${nameMark(n)}`);
     if (r.type === "person")
       for (const [key, m] of Object.entries(marks))
-        if (key.startsWith(`${nameEid(r)}-`) && !seen.has(key)) out.push({ key, owner: r.id, kind: "NAME", said: m.said, mark: "", cites: [], gone: true, state: "gone", there: m.said });
+        if (key.startsWith(`${nameEid(r)}-`) && !seen.has(key)) put({ key, owner: r.id, kind: "NAME", said: m.said, mark: "", cites: [], gone: true, state: "gone", there: m.said }, r);
   }
   return out;
 }
@@ -203,7 +330,9 @@ export function siteNamed(tree: Tree, refs: readonly string[], couples = false):
 export function siteEntered(tree: Tree, refs: readonly string[]): { entered: SiteLine[]; removed: SiteLine[]; same: SiteLine[] } {
   return tree.withTreeLock(() => {
     const f = readSite(tree);
-    const lines = siteNamed(tree, refs);
+    // a whole person: what was to be entered of them; a thing held only by its own number
+    const own = new Set(refs.map((x) => x.trim()));
+    const lines = siteNamed(tree, refs).filter((l) => l.stage !== "held" || own.has(l.key));
     const at = new Date().toISOString();
     const [entered, removed, same]: [SiteLine[], SiteLine[], SiteLine[]] = [[], [], []];
     for (const l of lines) {
@@ -223,6 +352,70 @@ export function siteEntered(tree: Tree, refs: readonly string[]): { entered: Sit
       writeSite(tree, f, { op: "site.entered", targets: [], summary: `on the site: ${whose.slice(0, 3).join(", ")}${whose.length > 3 ? ` +${whose.length - 3}` : ""} — ${entered.length} entered, ${removed.length} taken off` });
     return { entered, removed, same };
   });
+}
+
+/** Holds things back from the site with why, for the value they have now (`off`: let go again). */
+export function siteHold(tree: Tree, refs: readonly string[], why: string, off = false): SiteLine[] {
+  return tree.withTreeLock(() => {
+    const f = readSite(tree);
+    const held = { ...f.held };
+    const lines = siteNamed(tree, refs).filter((l) => (off ? !!held[l.key] || !!f.back?.[l.key] : l.state !== "there"));
+    if (!lines.length) return [];
+    for (const l of lines) {
+      if (off) {
+        delete held[l.key];
+        delete f.back?.[l.key];
+      } else held[l.key] = { mark: l.mark, why, at: new Date().toISOString() };
+    }
+    writeSite(tree, { ...f, held }, { op: "site.hold", targets: [], summary: `${off ? "let go again to" : "held back from"} the site: ${lines.map((l) => l.key).join(", ")}${off ? "" : ` — ${why}`}` });
+    return siteNamed(tree, lines.map((l) => l.key));
+  });
+}
+
+/** One person or family to enter now, with everything of theirs that is to be entered. */
+export interface SiteNext {
+  owner: string;
+  /** The site's own numbers of the person. */
+  ids: string[];
+  /** Not on the site yet: entered as a relative of these. */
+  add?: { as: "child" | "partner"; of: string[] }[];
+  lines: SiteLine[];
+  /** What waits after this one. */
+  left: { things: number; owners: number };
+}
+
+/**
+ * The next one to enter: people who are on the site first, then those who can be added there as somebody's relative,
+ * then the families all of whose people are there. Always the same one until it is said to be entered or held.
+ */
+export function siteNext(tree: Tree): SiteNext | undefined {
+  const { marks } = readSite(tree);
+  const on = (id: string) => {
+    const p = tree.get<Person>(id);
+    return !!p && isOn(marks, p);
+  };
+  const todo = new Map<string, SiteLine[]>();
+  for (const l of siteLines(tree)) if (l.stage === "enter") todo.set(l.owner, [...(todo.get(l.owner) ?? []), l]);
+  const families = tree.list<Family>("family").filter(live);
+  const open = undecided(tree);
+  const relatives = (id: string) => relativesOf(families, open, id, on);
+  const ids = [...todo.keys()];
+  const people = ids.filter((id) => tree.get<Person | Family>(id)?.type === "person");
+  const members = (id: string) => {
+    const f = tree.get<Family>(id)!;
+    return [...f.partners, ...f.children.map((c) => c.person)].filter((p) => { const x = tree.get<Person>(p); return !!x && live(x); });
+  };
+  const id = people.find(on) ?? people.find((p) => !open.has(p) && relatives(p).length) ?? ids.find((x) => !people.includes(x) && members(x).every(on));
+  if (!id) return undefined;
+  const r = tree.get<Person | Family>(id)!;
+  const lines = todo.get(id)!;
+  return {
+    owner: id,
+    ids: r.type === "person" ? (r.originalIds ?? []).map((o) => o.xref ?? "").filter(Boolean) : [],
+    ...(r.type === "person" && !on(id) ? { add: relatives(id) } : {}),
+    lines,
+    left: { things: [...todo.values()].flat().length - lines.length, owners: todo.size - 1 },
+  };
 }
 
 // ── a file of the site ──────────────────────────────────────────────────────
@@ -327,7 +520,7 @@ function matchByName(tree: Tree, snap: Snapshot): Map<string, string> {
   const kin = (key: string) => new Set(snap.families.filter((f) => f.partners.includes(key) || f.children.includes(key)).flatMap((f) => [...f.partners, ...f.children]).filter((k) => k !== key));
   const ours = (id: string) => new Set(tree.list<Family>("family").filter((f) => live(f) && (f.partners.includes(id) || f.children.some((c) => c.person === id))).flatMap((f) => [...f.partners, ...f.children.map((c) => c.person)]).filter((k) => k !== id));
   const is = (p: Person, x: SPerson) => {
-    if (!x.names.some((n) => p.names.some((m) => !noName(m) && sameWords(nameSaid(m), n.replace(/\//gu, " "))))) return false;
+    if (!x.names.some((n) => p.names.some((m) => !noName(m) && [nameSaid(m), siteName(m)].some((s) => sameWords(s, n.replace(/\//gu, " ")))))) return false;
     const [a, b] = [p.events.find((e) => e.kind === "BIRT" && !e.retracted)?.date, x.facts.find((f) => f.kind === "BIRT")?.date];
     if (a && b) return a === b;
     // no birth to tell by: somebody of theirs is the same on both sides
@@ -357,7 +550,7 @@ export interface SiteCompared {
   /** The things the file has as the research, with every source. */
   confirmed: number;
   /** Said to be entered, not in this file: to be entered again (`decided`), or only not seen (a file of the same day). */
-  unseen: SiteLine[];
+  unseen: SiteStand[];
   decided: boolean;
 }
 
@@ -380,20 +573,20 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } 
       throw new UsageError(`the file is of ${day}, a newer one (${old.file.day}) was read already`, { code: "site.older", params: { day, last: old.file.day }, hint: "export the tree from the site again" });
     const now = new Date().toISOString();
     const marks: Record<string, SiteMark> = {};
-    const said = (item: SiteItem, there: string | undefined, cites: string[]) => {
-      marks[item.key] = { mark: there === undefined ? item.mark : "", said: there ?? item.said, ...(cites.length ? { cites } : {}) };
+    const said = (item: SiteItem, there: string | undefined, cites: string[], has?: SiteFields) => {
+      marks[item.key] = { mark: there === undefined ? item.mark : "", said: there ?? item.said, ...(cites.length ? { cites } : {}), ...(has && there !== undefined ? { has: fieldsOf(has) } : {}) };
     };
     const facts = (r: Person | Family, theirs: readonly SFact[], cites: readonly SCite[]) => {
       const { same, other } = pairFacts(r.events, theirs);
       for (const e of r.events.filter((x) => !bare(x))) {
         const item = factItem(tree, r.id, e);
         const f = same.get(e.id) ?? other.get(e.id);
-        if (f) said(item, same.has(e.id) ? undefined : saidOf(f), citedThere(tree, item.cites, cites, snap));
+        if (f) said(item, same.has(e.id) ? undefined : saidOf(f), citedThere(tree, item.cites, cites, snap), f);
       }
     };
     /** The file's families of the research's, by who is in them. */
-    const back = new Map([...at].map(([id, key]) => [key, id]));
-    const fams = snap.families.map((f) => ({ f, partners: f.partners.map((k) => back.get(k)).filter((x): x is string => !!x), children: f.children.map((k) => back.get(k)).filter((x): x is string => !!x) }));
+    const ours = new Map([...at].map(([id, key]) => [key, id]));
+    const fams = snap.families.map((f) => ({ f, partners: f.partners.map((k) => ours.get(k)).filter((x): x is string => !!x), children: f.children.map((k) => ours.get(k)).filter((x): x is string => !!x) }));
     const everyCite = (x: { cites?: SCite[]; facts: SFact[] }) => [...(x.cites ?? []), ...x.facts.flatMap((f) => f.cites ?? [])];
     for (const p of tree.list<Person>("person").filter((x) => !x.mergedInto)) {
       const x = snap.persons.get(at.get(p.id) ?? p.id);
@@ -401,7 +594,7 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } 
       const couples = fams.filter((f) => f.partners.includes(p.id));
       const cites = [...everyCite(x), ...couples.flatMap((c) => everyCite(c.f))];
       for (const { item, name } of nameItems(tree, p)) {
-        const hit = x.names.find((n) => sameWords(nameSaid(name), n.replace(/\//gu, " ")));
+        const hit = x.names.find((n) => [nameSaid(name), siteName(name)].some((s) => sameWords(s, n.replace(/\//gu, " "))));
         if (hit) said(item, undefined, citedThere(tree, item.cites, cites, snap));
         else if (item.key === nameEid(p) && x.names[0] && words(x.names[0])) said(item, x.names[0].replace(/\//gu, " ").replace(/\s+/gu, " ").trim(), []);
       }
@@ -420,23 +613,27 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } 
       facts(f, parts.flatMap((x) => x.f.facts), cites);
     }
     // what somebody said to be entered and the file has not (or has not all of): a later file decides
-    const unseen: SiteLine[] = [];
+    const unseen: SiteStand[] = [];
+    const back = { ...old.back };
     let decided = true;
     const items = new Map([...tree.list<Person>("person"), ...tree.list<Family>("family")].flatMap((r) => siteItems(tree, r)).map((i) => [i.key, i]));
     for (const [key, m] of Object.entries(old.marks)) {
       const item = items.get(key);
       if (!m.entered || !item || item.gone) continue;
       const got = marks[key];
-      if (got && got.mark === m.mark && (m.cites ?? []).every((c) => got.cites?.includes(c) || !item.cites.includes(c))) continue;
+      if (got && got.mark === m.mark && (m.cites ?? []).every((c) => got.cites?.includes(c) || !item.cites.includes(c))) {
+        delete back[key];
+        continue;
+      }
       const later = opts.fresh || (!!day && day > dayOf(m.entered));
       unseen.push({ ...item, state: got ? (got.mark === m.mark ? "sources" : "changed") : "new", ...(got && got.mark !== m.mark ? { there: got.said } : {}), entered: m.entered });
       if (!later) {
         marks[key] = m;
         decided = false;
-      }
+      } else back[key] = (back[key] ?? 0) + 1;
     }
     const confirmed = Object.entries(marks).filter(([key, m]) => !m.entered && siteLine(items.get(key)!, m)?.state === "there").length;
-    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) } };
+    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(old.held ? { held: old.held } : {}), ...(Object.keys(back).length ? { back } : {}) };
     writeSite(tree, next, { op: "site.compare", targets: [], summary: `the site's file${day ? ` of ${day}` : ""} compared: ${confirmed} things there` });
     return { ...(day ? { day } : {}), people: { file: snap.persons.size, found: known, absent: people.length - known }, confirmed, unseen, decided };
   });

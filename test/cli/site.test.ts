@@ -33,6 +33,12 @@ const write = (w: World, name: string, text: string | Buffer) => {
 };
 const open = (w: World) => Tree.open(w.cwd, w.env);
 const left = (w: World): SiteLine[] => siteLines(open(w)).filter((l) => l.state !== "there");
+/** A register, as the research and the site's file have it. */
+const REGISTER = "Register of Lhota 1841-1870";
+const itsRecord = ["0 @S1@ SOUR", `1 TITL ${REGISTER}`];
+const register = async (w: World): Promise<string> => (await w.ok(["source", "add", REGISTER, "--kind", "baptism", "--information", "primary", "--json"])).json.source.id;
+const stage = (w: World, key: string) => { const l = siteLines(open(w)).find((x) => x.key === key); return l && [l.stage, l.why ?? ""]; };
+const next = async (w: World) => (await w.ok(["site", "next", "--json"])).json.next as { owner: string; ids: string[]; add?: { as: string; of: string[] }[]; lines: (SiteLine & { todo: string[] })[]; left: { things: number } } | null;
 const states = (w: World) => left(w).map((l) => `${l.owner} ${l.kind} ${l.state}`).sort();
 const compare = (w: World, name: string, text: string | Buffer, ...more: string[]) => w.ok(["site", "compare", write(w, name, text), ...more, "--lang", "en"]);
 
@@ -137,7 +143,7 @@ test("a person entered there by hand has no ID the research knows: found by thei
     await w.ok(["name", "add", jan, "Johann /Lhotak/", "--kind", "alias"]);
     const wed = await addFact(w, fam, "MARR", "--date", "1865");
     await w.ok(["site", "entered", jan]);
-    assert.deepEqual(states(w), [`${fam} MARR new`]);
+    assert.deepEqual(states(w), [`${fam} MARR new`, `${jan} DEAT new`, `${jan} NAME new`], "nobody said how sure they are: held, and never said to be entered with the rest");
     assert.ok((await w.ok(["site", "list", jan, "--json"])).json.items.some((l: SiteLine) => l.key === wed), "the list of a person says their marriage too");
   } finally {
     w.cleanup();
@@ -161,6 +167,123 @@ test("letters the export cuts in half are no other value; a source of the site a
     assert.match(r.err, /does not look like the site's copy/);
     const none = await w.run(["site", "list", "P9999"]);
     assert.equal(none.code, 2);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("one line, nobody chooses: to enter → entered → confirmed; not in the site's file → to enter again; twice in vain → held", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    assert.match((await w.ok(["site", "next"])).out, /no file of the site read yet/);
+    await compare(w, "a.ged", file("2 JAN 2026", { born: "1839" }));
+    const s = await register(w);
+    const birth = left(w).find((l) => l.kind === "BIRT")!.key;
+    await w.ok(["cite", birth, s]);
+    await w.ok(["event", "edit", birth, "--status", "probable", "--reason", "read in the register"]);
+    const post = await addFact(w, jan, "OCCU", "--value", "weaver", "--date", "1870", "--status", "probable", "--cite", s);
+    const guess = await addFact(w, jan, "OCCU", "--value", "smith", "--status", "possible");
+    assert.deepEqual(stage(w, guess), ["held", "not sure enough: possible"]);
+    // what stands there and what it is to be, field by field; the guess is not in it
+    const n = (await next(w))!;
+    assert.deepEqual([n.owner, n.ids, n.add, n.lines.map((l) => l.key).sort()], [jan, ["I1"], undefined, [birth, post].sort()]);
+    assert.ok(n.lines.find((l) => l.key === birth)!.todo.includes("date: 1839 → 12 MAR 1841"), JSON.stringify(n.lines));
+    assert.deepEqual((await next(w))!.owner, jan, "the same one until it is said to be entered");
+    // the whole person: only what was to be entered, never the guess
+    await w.ok(["site", "entered", jan]);
+    assert.deepEqual([stage(w, birth), stage(w, post), stage(w, guess)![0]], [["entered", ""], ["entered", ""], "held"]);
+    assert.equal(await next(w), null);
+    assert.match((await w.ok(["site", "status"])).out, /to enter: 0 → entered: 2 → confirmed: \d+\nheld: 1 — 1 not sure enough: possible/);
+    // the site's file has the birth, not the occupation
+    const birthOnly = (day: string) => file(day, { more: ["1 SOUR @S1@"] }, itsRecord);
+    await compare(w, "b.ged", birthOnly("3 JAN 2026"), "--fresh");
+    assert.deepEqual([stage(w, birth), stage(w, post)], [["confirmed", ""], ["enter", ""]]);
+    await w.ok(["site", "entered", post]);
+    await compare(w, "c.ged", birthOnly("4 JAN 2026"), "--fresh");
+    assert.deepEqual(stage(w, post), ["held", "entered 2 times, the site's file never had it"]);
+    await w.ok(["site", "hold", post, "--off"]);
+    assert.deepEqual(stage(w, post), ["enter", ""]);
+    // surer now: on its way by itself
+    await w.ok(["cite", guess, s]);
+    await w.ok(["event", "edit", guess, "--status", "probable", "--reason", "his own record"]);
+    assert.deepEqual(stage(w, guess), ["enter", ""]);
+    await w.ok(["check"]);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("held: what an open hypothesis is of, what somebody held for this value, the site's name that is another name here", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    await compare(w, "a.ged", file("2 JAN 2026", { name: "Johann /Lhoták/" }));
+    const name = `${jan}.N`;
+    const post = await addFact(w, jan, "OCCU", "--value", "weaver", "--status", "probable", "--cite", await register(w));
+    // by hand, for this value only
+    assert.equal((await w.run(["site", "hold", post])).code, 2, "never without why");
+    const before = fs.readFileSync(path.join(w.cwd, "quality", "site.json"), "utf8");
+    await w.ok(["site", "hold", post, "--why", "the site takes no such word", "--dry-run"]);
+    assert.equal(fs.readFileSync(path.join(w.cwd, "quality", "site.json"), "utf8"), before);
+    await w.ok(["site", "hold", post, "--why", "the site takes no such word"]);
+    assert.deepEqual(stage(w, post), ["held", "the site takes no such word"]);
+    await w.ok(["event", "edit", post, "--value", "master weaver", "--reason", "the guild's book"]);
+    assert.deepEqual(stage(w, post), ["enter", ""]);
+    // an open hypothesis of him
+    const h = (await w.ok(["hypothesis", "add", "Was Jan the weaver of Lhota?", "--about", jan, "--variant", "yes", "--variant", "no", "--json"])).json.hypothesis.id;
+    assert.deepEqual(stage(w, post), ["held", `not decided: ${h}`]);
+    assert.equal(await next(w), null);
+    // the name of the site is another name of his here
+    await w.ok(["hypothesis", "decide", h, "--variant", "A", "--decision", "yes"], { dialog: true });
+    assert.deepEqual(stage(w, post), ["enter", ""], "decided: on its way by itself");
+    const s = open(w).list<{ id: string; title: string } & Person>("source" as never).find((x) => x.title === REGISTER)!.id;
+    await w.ok(["name", "add", jan, "Jan /Lhoták/", "--status", "probable", "--cite", s]);
+    assert.deepEqual(stage(w, name), ["enter", ""], "the research's name is the right one");
+    await w.ok(["name", "add", jan, "Johann /Lhoták/", "--kind", "alias"]);
+    assert.match(stage(w, name)![1]!, /the site's name as another name/);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("somebody new is added there as a relative of who is there; then the family is whole", opts, async () => {
+  const { w } = await world();
+  try {
+    await compare(w, "a.ged", file("2 JAN 2026"));
+    const fam = open(w).list<Family>("family")[0]!;
+    const marie = (await w.ok(["person", "add", "Marie /Lhotáková/", "--sex", "F", "--json"])).json.person.id;
+    const s = await register(w);
+    const born = await addFact(w, marie, "BIRT", "--date", "1870", "--status", "probable", "--cite", s);
+    assert.equal(stage(w, born)![0], "held", "nobody can be entered without a name that is sure");
+    await w.ok(["name", "add", marie, "Marie /Lhotáková/", "--status", "probable", "--cite", s]);
+    assert.equal(await next(w), null, "nobody of hers is there: she waits");
+    assert.deepEqual(stage(w, born), ["held", "nobody of theirs is on the site to add them to"]);
+    await w.ok(["family", "child", fam.id, marie]);
+    const n = (await next(w))!;
+    assert.deepEqual([n.owner, n.add], [marie, [{ as: "child", of: [...fam.partners] }]]);
+    await w.ok(["site", "entered", marie]);
+    const f = (await next(w))!;
+    assert.equal(f.owner, fam.id);
+    assert.ok(f.lines[0]!.todo.some((x) => /^add: child Marie Lhotáková/.test(x)), JSON.stringify(f.lines));
+    await w.ok(["site", "entered", fam.id]);
+    assert.equal(await next(w), null);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a name goes there without the patronymic; the same name with and without it is one name there", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    await compare(w, "a.ged", file("2 JAN 2026"));
+    const s = await register(w);
+    await w.ok(["name", "add", jan, "Іван Петрович /Лхотський/", "--status", "probable", "--cite", s]);
+    await w.ok(["name", "add", jan, "Іван /Лхотський/", "--status", "probable", "--cite", s]);
+    await w.ok(["name", "add", jan, "Марко Лука /Лхотський/", "--status", "probable", "--cite", s]);
+    const names = () => left(w).filter((l) => l.kind === "NAME").map((l) => l.said);
+    assert.deepEqual(names(), ["Іван Лхотський", "Марко Лука Лхотський"]);
+    // the site had it with the patronymic: there all the same
+    await compare(w, "b.ged", file("3 JAN 2026", { more: ["1 NAME Іван Петрович /Лхотський/", ...["2 SOUR @S1@"]] }, itsRecord));
+    assert.deepEqual(names(), ["Марко Лука Лхотський"]);
   } finally {
     w.cleanup();
   }

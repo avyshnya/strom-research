@@ -109,6 +109,7 @@ export const HELP_READS: ReadonlySet<string> = new Set([
   "offline show",
   "site status",
   "site list",
+  "site next",
   "agents list",
   "trees",
   "fixes",
