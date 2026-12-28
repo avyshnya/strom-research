@@ -1183,9 +1183,16 @@ register(
     writes: true,
     person: 'Deciding a hypothesis is the user\'s own (unless they let the agent decide them: hypotheses.decide agent): an agent proposes it (strom hypothesis propose H… --variant <label> --decision "…") and tells the user, who decides it in strom\'s menu (What waits)',
     agentMay: {
-      when: 'the user let the agent decide the hypotheses (hypotheses.decide agent): --variant <label> (or --abandon) with --decision "…", the variant supported by a cited source (S…), a branch of 10 or more people off the tree only on two sources and no objection; never a decision of the user\'s',
-      check(ctx, { opts }) {
-        if (opts.proposed || opts["keep-open"] || (opts.variant === undefined && !opts.abandon)) return false;
+      when: 'the user let the agent decide the hypotheses (hypotheses.decide agent): --variant <label> (or --abandon) with --decision "…", the variant supported by a cited source (S…), a branch of 10 or more people off the tree only on two sources and no objection; never a decision of the user\'s; --keep-open alone takes back a proposal an agent made',
+      check(ctx, { args, opts }) {
+        if (opts["keep-open"]) {
+          // it decides nothing: an agent takes back what an agent proposed (written for the wrong variant, or refuted since)
+          if (opts.proposed || opts.reopen || opts.abandon || opts.variant !== undefined || opts.decision !== undefined || !args[0]) return false;
+          const tree = ctx.tree();
+          const by = tree.get<Hypothesis>(normId(args[0], "hypothesis"))?.proposal?.by;
+          return by !== undefined && by !== "user" && !actsAsArchive(tree) && ctx.settings.hypothesesDecide(tree.config) === "agent";
+        }
+        if (opts.proposed || (opts.variant === undefined && !opts.abandon)) return false;
         if (typeof opts.decision !== "string" || !opts.decision.trim()) return false;
         const tree = ctx.tree();
         return !actsAsArchive(tree) && ctx.settings.hypothesesDecide(tree.config) === "agent";
@@ -1197,6 +1204,7 @@ register(
       "the proposal in a note — an open hypothesis with no proposal is left open (What waits no longer shows it).",
       "An agent decides only where the user lets it (hypotheses.decide agent): a variant a cited source supports; a",
       `branch of ${BIG_BRANCH} or more people off the tree only on two sources and no objection, else it proposes; never the user's decision.`,
+      "There it may also take back a proposal an agent made (--keep-open): nothing decided, the proposal kept in a note.",
       "The user's decision is on the tree at once: whose child and which couple of its variant written as an agent records",
       "them (citing the first source its support cites); two records of one person and siblings stay the agent's work.",
       "Deciding again (or --abandon) takes off what the user's earlier decision wrote, but where other work stands on it.",

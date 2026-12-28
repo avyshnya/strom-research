@@ -107,7 +107,7 @@ test("hypotheses.decide: the agent's where nothing is set (a research of 1.28 to
   }
 });
 
-test("the agent decides on a cited record: marked as its own, recorded by the brief, said in the change lines; without a cited source refused; --proposed and --keep-open stay the person's", opts, async () => {
+test("the agent decides on a cited record: marked as its own, recorded by the brief, said in the change lines; without a cited source refused; --proposed stays the person's", opts, async () => {
   const w = await world();
   try {
     await w.ok(["config", "set", "hypotheses.decide", "agent", "--for-tree"], { tty: true });
@@ -125,7 +125,7 @@ test("the agent decides on a cited record: marked as its own, recorded by the br
     await w.ok(["hypothesis", "propose", "H2", "--variant", "A", "--decision", "S1 v Lhotě"], AGENT);
     for (const argv of [
       ["hypothesis", "decide", "H2", "--proposed"],
-      ["hypothesis", "decide", "H2", "--keep-open"],
+      ["hypothesis", "decide", "H1", "--keep-open"], // no proposal to take back: leaving it open is the person's
       ["hypothesis", "decide", "H1", "--decision", "nic"],
     ])
       assert.equal((await w.run(argv, AGENT)).code, 4, argv.join(" "));
@@ -214,6 +214,34 @@ test("a big branch off the tree: the agent decides it only on two sources and no
     const h2 = hyp(w, "H0002");
     assert.deepEqual([h2.decidedBy, h2.decidedByAgent], ["user", undefined]);
     assert.doesNotMatch((await w.ok(["hypothesis", "show", "H2"])).out, /by the agent/u);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("--keep-open: where the agent decides, it takes back a proposal an agent made — nothing decided, kept in a note; the person's proposal, a decision beside it, or the person deciding: refused", opts, async () => {
+  const w = await world();
+  try {
+    const keep = (...more: string[]) => w.run(["hypothesis", "decide", "H2", "--keep-open", ...more], AGENT);
+    await w.ok(["hypothesis", "propose", "H2", "--variant", "A", "--decision", "S1 v Lhotě"], AGENT);
+    // the person decides the hypotheses: the proposal waits for them
+    await w.ok(["config", "set", "hypotheses.decide", "person", "--for-tree"]);
+    assert.equal((await keep()).code, 4);
+    await w.ok(["config", "set", "hypotheses.decide", "agent", "--for-tree"], { tty: true });
+    // it goes alone
+    assert.equal((await keep("--variant", "A", "--decision", "S1")).code, 4);
+    assert.equal((await keep("--decision", "S1")).code, 4);
+    assert.ok(hyp(w, "H0002").proposal, "still there");
+    const done = await keep();
+    assert.equal(done.code, 0, done.out + done.err);
+    const h = hyp(w, "H0002");
+    assert.deepEqual([h.state, h.proposal, h.chosen, h.decidedBy, h.decidedByAgent], ["open", undefined, undefined, undefined, undefined]);
+    assert.match(h.notes.at(-1)?.text ?? "", /proposal not taken \(decide for A: S1 v Lhotě\)/u);
+    // proposed by the person: theirs
+    await w.ok(["hypothesis", "propose", "H2", "--variant", "B", "--decision", "jinde"]);
+    assert.equal(hyp(w, "H0002").proposal?.by, "user");
+    assert.equal((await keep()).code, 4);
+    assert.ok(hyp(w, "H0002").proposal);
   } finally {
     w.cleanup();
   }
