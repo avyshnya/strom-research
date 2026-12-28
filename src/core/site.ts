@@ -56,6 +56,8 @@ export interface SiteFile {
   file?: { at: string; day?: string };
   /** What could not be entered, or was said to be and was not in a later file. */
   tries?: Record<string, SiteTries>;
+  /** The site's own number of a person entered there by hand (their record has none): found once, then never by name. */
+  ids?: Record<string, string>;
 }
 
 /** new: not there; changed: another value there; sources: a source of it is not there; gone: taken back here, still there. */
@@ -174,7 +176,7 @@ export function siteItems(tree: Tree, r: Person | Family): SiteItem[] {
 
 export function readSite(tree: Tree): SiteFile {
   const f = readJsonIfExists<Partial<SiteFile>>(path.join(tree.root, ...SITE_FILE.split("/")));
-  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.tries ? { tries: f.tries } : {}) };
+  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.tries ? { tries: f.tries } : {}), ...(f?.ids ? { ids: f.ids } : {}) };
 }
 
 function writeSite(tree: Tree, next: SiteFile, op: { op: string; targets: string[]; summary: string }): void {
@@ -366,10 +368,12 @@ export function siteFailed(tree: Tree, refs: readonly string[], why: string): Si
 }
 
 /** The site's numbers of a person: of the file, and of their page (MyHeritage: 4 and the six digits of the file's). */
-function numbersOf(p: Person): string[] {
+function numbersOf(p: Person, own?: string): string[] {
+  const page = (n: string) => `profile 4${n.padStart(6, "0")}`;
+  if (own) return [/^I\d{1,6}$/u.test(own) ? page(own.slice(1)) : own];
   return [...new Set((p.originalIds ?? []).flatMap((o) => {
     const own = o.ids?.map((i) => /^MH:I(\d{1,6})$/u.exec(i.value)?.[1]).find(Boolean);
-    return own ? [`profile 4${own.padStart(6, "0")}`] : o.xref ? [o.xref] : [];
+    return own ? [page(own)] : o.xref ? [o.xref] : [];
   }))];
 }
 
@@ -391,7 +395,7 @@ export interface SiteNext {
  * what failed once comes after the rest.
  */
 export function siteNext(tree: Tree): SiteNext | undefined {
-  const { marks, tries } = readSite(tree);
+  const { marks, tries, ids: own } = readSite(tree);
   const on = (id: string) => {
     const p = tree.get<Person>(id);
     return !!p && isOn(marks, p);
@@ -416,7 +420,7 @@ export function siteNext(tree: Tree): SiteNext | undefined {
   const lines = todo.get(id)!;
   return {
     owner: id,
-    ids: r.type === "person" ? numbersOf(r) : [],
+    ids: r.type === "person" ? numbersOf(r, own?.[r.id]) : [],
     ...(r.type === "person" && !on(id) ? { add: relatives(id) } : {}),
     lines,
     left: { things: [...todo.values()].flat().length - lines.length, owners: todo.size - 1 },
@@ -518,8 +522,12 @@ const dayOf = (iso: string) => {
 };
 
 /** People of the file no ID of theirs tells who they are (entered there by hand): by their name, their birth and a relative. */
-function matchByName(tree: Tree, snap: Snapshot): Map<string, string> {
+function matchByName(tree: Tree, snap: Snapshot, ids: Record<string, string> = {}): Map<string, string> {
   const at = new Map([...snap.persons.keys()].filter((k) => !k.startsWith("x:")).map((k) => [k, k]));
+  for (const [id, own] of Object.entries(ids)) {
+    const p = tree.get<Person>(id);
+    if (p && live(p) && !at.has(id) && snap.persons.has(`x:${own}`)) at.set(id, `x:${own}`);
+  }
   const strangers = [...snap.persons.values()].filter((p) => p.key.startsWith("x:"));
   const left = tree.list<Person>("person").filter((p) => live(p) && !at.has(p.id));
   const kin = (key: string) => new Set(snap.families.filter((f) => f.partners.includes(key) || f.children.includes(key)).flatMap((f) => [...f.partners, ...f.children]).filter((k) => k !== key));
@@ -552,6 +560,8 @@ export interface SiteCompared {
   day?: string;
   /** The people of the file, those of them the research has, those of the research the file has not. */
   people: { file: number; found: number; absent: number };
+  /** People the site has and the research has not: to be added to the research first. */
+  strangers: { id: string; name: string }[];
   /** The things the file has as the research, with every source. */
   confirmed: number;
   /** Said to be entered, not in this file: to be entered again (`decided`), or only not seen (a file of the same day). */
@@ -568,12 +578,12 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } 
   const snap = siteSnapshot(tree, file);
   const day = fileDay(treeFileText(file).text);
   return tree.withTreeLock(() => {
-    const at = matchByName(tree, snap);
+    const old = readSite(tree);
+    const at = matchByName(tree, snap, old.ids);
     const people = tree.list<Person>("person").filter(live);
     const known = people.filter((p) => at.has(p.id)).length;
     if (known < Math.max(1, snap.persons.size / 2))
       throw new UsageError(`this does not look like the site's copy of "${tree.config.name}": ${known} of its ${snap.persons.size} people are the research's`, { code: "tree.foreign", params: { matched: String(known), of: String(snap.persons.size), name: tree.config.name }, hint: "export the whole tree from the site (GEDCOM)" });
-    const old = readSite(tree);
     if (day && old.file?.day && day < old.file.day)
       throw new UsageError(`the file is of ${day}, a newer one (${old.file.day}) was read already`, { code: "site.older", params: { day, last: old.file.day }, hint: "export the tree from the site again" });
     const now = new Date().toISOString();
@@ -639,10 +649,13 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } 
         decided = false;
       } else tries[key] = { mark: m.mark, n: (tries[key]?.mark === m.mark ? tries[key]!.n : 0) + 1 };
     }
+    const ids = { ...old.ids, ...Object.fromEntries([...at].filter(([, key]) => key.startsWith("x:")).map(([id, key]) => [id, key.slice(2)])) };
+    const found = new Set(at.values());
+    const strangers = [...snap.persons.values()].filter((x) => x.key.startsWith("x:") && !found.has(x.key)).map((x) => ({ id: x.key.slice(2), name: (x.names[0] ?? "").replace(/\//gu, " ").replace(/\s+/gu, " ").trim() }));
     const confirmed = Object.entries(marks).filter(([key, m]) => !m.entered && siteLine(items.get(key)!, m)?.state === "there").length;
-    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(Object.keys(tries).length ? { tries } : {}) };
+    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(Object.keys(tries).length ? { tries } : {}), ...(Object.keys(ids).length ? { ids } : {}) };
     writeSite(tree, next, { op: "site.compare", targets: [], summary: `the site's file${day ? ` of ${day}` : ""} compared: ${confirmed} things there` });
-    return { ...(day ? { day } : {}), people: { file: snap.persons.size, found: known, absent: people.length - known }, confirmed, unseen, decided };
+    return { ...(day ? { day } : {}), people: { file: snap.persons.size, found: known, absent: people.length - known }, strangers, confirmed, unseen, decided };
   });
 }
 

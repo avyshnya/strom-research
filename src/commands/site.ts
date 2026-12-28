@@ -211,6 +211,7 @@ register(
       return {
         text: lines(
           `${r.day ? `the site's file of ${r.day}` : "the site's file"}: ${r.people.file} people, ${r.people.found} of them the research's; ${r.people.absent} people of the research are not in it`,
+          r.strangers.length ? `${r.strangers.length} people are on the site and not in the research — add them there first: ${r.strangers.map((x) => `${x.name || "?"} (${x.id})`).join(", ")}` : undefined,
           `${r.confirmed} things are on the site as here`,
           r.unseen.length ? `${r.unseen.length} said to be entered ${r.decided ? "are not there — to be entered again" : "are not in it (a file of the same day: exported after the entering, add --fresh)"}:` : undefined,
           r.unseen.length ? table(r.unseen.map(lineOf)) : undefined,

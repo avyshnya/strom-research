@@ -138,6 +138,13 @@ test("a person entered there by hand has no ID the research knows: found by thei
     const r = await compare(w, "b.ged", file("3 JAN 2026", {}, hers, ["1 CHIL @I9@"]));
     assert.match(r.out, /4 people, 4 of them the research's/);
     assert.deepEqual(states(w), []);
+    // known since by the site's own number: another name, no birth — still her; somebody else there is said by name
+    const renamed = ["0 @I9@ INDI", "1 NAME Mariana /Novotná/", "1 SEX F", "1 _UID 1234567800000000000000000000ABCD9999", "0 @I10@ INDI", "1 NAME Karel /Jiný/"];
+    const again = await compare(w, "c.ged", file("4 JAN 2026", {}, renamed));
+    assert.match(again.out, /5 people, 4 of them the research's/);
+    assert.match(again.out, /1 people are on the site and not in the research — add them there first: Karel Jiný \(I10\)/);
+    await compare(w, "d.ged", file("5 JAN 2026", {}, hers, ["1 CHIL @I9@"]));
+    assert.deepEqual(states(w), []);
     // a whole person by their number: names and facts, never their marriage unsaid
     await w.ok(["event", "add", jan, "DEAT", "--date", "1901"]);
     await w.ok(["name", "add", jan, "Johann /Lhotak/", "--kind", "alias"]);
