@@ -709,6 +709,8 @@ export const PHRASES = {
   "log.lineage.name.undo": "Name of the lineage put back as it was: {who}",
   "log.offline.set": "Work off the lines, the branch of {who}: how it is researched",
   "log.offline.answer": "A line proposed for the branch of {who}: answered",
+  "log.site.entered": "The family tree's web site – entered there: {who}",
+  "log.site.compare": "The web site's file compared: {n} things there as in the research",
   "log.suggest.close": "A suggested line, {who}: closed",
   "log.suggest.reopen": "A suggested line, {who}: offered again",
   "log.participant.fix": "Names of godparents and witnesses set apart from their notes: {n}",

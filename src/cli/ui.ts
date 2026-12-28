@@ -1437,6 +1437,8 @@ export const UI = {
   "ui.show.parents": "parents",
   "ui.show.partner": "partner",
   "ui.show.child": "child",
+  "ui.show.site.left": "web site: {left} of {all} not there as here — strom site list {id}",
+  "ui.show.site.all": "web site: everything is there",
   "ui.show.research": "in research",
   "ui.show.age": "age {age}",
   "ui.show.ages": "ages {ages}",

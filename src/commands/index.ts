@@ -23,6 +23,7 @@ import "./household.ts";
 import "./house.ts";
 import "./surname.ts";
 import "./quality.ts";
+import "./site.ts";
 import "./health.ts";
 import "./batch.ts";
 import "./sources.ts";

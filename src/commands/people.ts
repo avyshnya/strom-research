@@ -35,6 +35,7 @@ import {
   titledName,
 } from "../core/people.ts";
 import { resolveResearch } from "./research.ts";
+import { readSite, siteCount, siteLines } from "../core/site.ts";
 import { alignCopies } from "../core/household.ts";
 import { religionFactFor } from "../core/religion.ts";
 import { CHILD_YEARS, childOccupation, factDate } from "../core/childoccupation.ts";
@@ -453,6 +454,9 @@ register(
           if (child) out.push(`    ${w.say("ui.show.child", "child")}  ${who(child)}${c.relation !== "birth" ? ` [${w.word("rel", c.relation)}]` : ""}`);
         }
       }
+      // the family tree's web site (core/site.ts), once anything is known of it: what of theirs is not there
+      const site = Object.keys(readSite(tree).marks).length ? siteCount(siteLines(tree, [p, ...partnerships])) : undefined;
+      if (site) out.push("", site.left ? w.say("ui.show.site.left", `web site: ${site.left} of ${site.all} not there as here — strom site list ${p.id}`, { left: site.left, all: site.all, id: p.id }) : w.say("ui.show.site.all", "web site: everything is there"));
       if (researches.length) out.push("", `${w.say("ui.show.research", "in research")}  ${researches.map((r) => `${r.id} ${r.name}`).join(" · ")}`);
       // the story (spec 195 K5.1: one written in the Strom app is here after its send): its start, the whole by strom story show
       if (p.story) {
@@ -473,6 +477,7 @@ register(
           parentFamilies: parents,
           partnerFamilies: partnerships,
           researches: researches.map((r) => r.id),
+          ...(site ? { site } : {}),
           retractedRelatives: [...shown].filter((x) => x.retracted).map((x) => x.id),
           ...(opts.history ? { history } : {}),
         },

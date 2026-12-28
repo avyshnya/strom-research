@@ -578,6 +578,12 @@ export function changeLines(tree: Tree, ops: Op[], subject: string, lang: string
       say(phrase(lang, o.op === "offline.set" ? "log.offline.set" : "log.offline.answer", { who: who(o.targets[0]) }));
       continue;
     }
+    // what was entered on the family tree's web site, or its file compared (quality/site.json)
+    if (o.op === "site.entered" || o.op === "site.compare") {
+      const whose = /^on the site: (.+) — \d+ entered/su.exec(o.summary)?.[1] ?? "";
+      say(o.op === "site.entered" ? phrase(lang, "log.site.entered", { who: whose }) : phrase(lang, "log.site.compare", { n: /compared: (\d+)/u.exec(o.summary)?.[1] ?? "0" }));
+      continue;
+    }
     // a suggestion of a new line closed by the person, or opened again (quality/suggest.json, quality/offline.json; spec 183)
     if (o.op === "suggest.close" || o.op === "suggest.reopen") {
       say(phrase(lang, o.op === "suggest.close" ? "log.suggest.close" : "log.suggest.reopen", { who: who(o.targets[0]) }));

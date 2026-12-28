@@ -8680,6 +8680,8 @@ function citedLocators(tree: Tree, source: string): string[] {
 
 /** The words another program's file keeps at a citation (its DATA.TEXT): only to find the citation again, never written. */
 const CITED_WORDS = new WeakMap<SCite, string>();
+/** Those words, for a comparison with the site's own file (core/site.ts). */
+export const citedWords = (c: SCite): string | undefined => CITED_WORDS.get(c);
 
 /** What a fact of another program's file cites that the research has already (knownCitations): its own where the fact is new. */
 const KNOWN_AT = new WeakMap<SFact, SCite[]>();
@@ -9545,6 +9547,13 @@ function knownByIds(tree: Tree, incoming: Snapshot): Set<string> {
       for (const part of x.parts ?? []) if (part.person === key) part.person = hit;
   }
   return found;
+}
+
+/** The file a web site exported of the tree, its people under the research's IDs where theirs say who they are (core/site.ts). */
+export function siteSnapshot(tree: Tree, file: string): Snapshot {
+  const snap = readTreeFile(file, tree.lang, { media: false });
+  knownByIds(tree, snap);
+  return snap;
 }
 
 /**

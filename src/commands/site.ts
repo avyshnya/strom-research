@@ -1,0 +1,142 @@
+// strom site status · list · entered · compare — what of the research is on the family tree's web site (MyHeritage …)
+// already and what is to be entered there by hand (core/site.ts).
+
+import fs from "node:fs";
+import { register } from "../cli/registry.ts";
+import { lines, table, truncate } from "../cli/format.ts";
+import { UsageError } from "../core/errors.ts";
+import type { Family, Person } from "../core/model.ts";
+import { ownerSaid, readSite, siteCompare, siteCount, siteEntered, siteLines, siteNamed, type SiteLine, type SiteState } from "../core/site.ts";
+import type { Tree } from "../core/tree.ts";
+
+const SAID: Record<SiteState, string> = { there: "there", new: "to enter", changed: "to change", sources: "to add the source", gone: "to take off" };
+/** People listed at most, unless --all. */
+const LISTED = 20;
+
+function lineOf(l: SiteLine): string[] {
+  const was = l.state === "changed" ? `there: ${truncate(l.there || "(nothing)", 100)}` : "";
+  return [`  ${l.key}`, l.kind, `${SAID[l.state]}${l.entered && l.state === "there" ? " (said, no file of the site yet)" : ""}`, l.status ?? "", truncate(l.said || "(nothing more)", 120), [was, l.add?.length ? `sources: ${l.add.join(", ")}` : ""].filter(Boolean).join(" · ")];
+}
+
+const byOwner = (all: readonly SiteLine[]) => {
+  const out = new Map<string, SiteLine[]>();
+  for (const l of all) out.set(l.owner, [...(out.get(l.owner) ?? []), l]);
+  return out;
+};
+
+const countSaid = (ls: readonly SiteLine[]) => {
+  const c = siteCount(ls);
+  return c.left ? `${c.left} of ${c.all} not on the site as here` : `all ${c.all} on the site`;
+};
+
+const never = (tree: Tree) => !Object.keys(readSite(tree).marks).length;
+const FIRST = "no file of the site read yet: strom site compare <its GEDCOM export> says what is there already";
+
+register(
+  {
+    path: ["site", "status"],
+    summary: "How much of the research is on the family tree's web site (MyHeritage …) and how much is to be entered there",
+    group: "people",
+    tree: true, quotes: true,
+    examples: ["strom site status", "strom site status --json"],
+    run(ctx) {
+      const tree = ctx.tree();
+      const all = siteLines(tree);
+      const n = (s: SiteState) => all.filter((l) => l.state === s).length;
+      const owners = byOwner(all.filter((l) => l.state !== "there"));
+      const file = readSite(tree).file;
+      const count = { there: n("there"), new: n("new"), changed: n("changed"), sources: n("sources"), gone: n("gone") };
+      return {
+        text: lines(
+          never(tree) ? FIRST : undefined,
+          `on the site as here: ${count.there}`,
+          `to enter: ${count.new} · to change: ${count.changed} · to add a source: ${count.sources} · to take off: ${count.gone}`,
+          `of ${[...owners.keys()].filter((o) => o.startsWith("P")).length} people and ${[...owners.keys()].filter((o) => o.startsWith("F")).length} families`,
+          file ? `the site's last file read: ${file.day ? `of ${file.day}` : file.at.slice(0, 10)}` : undefined,
+        ),
+        data: { ...count, owners: owners.size, ...(file ? { file } : {}) },
+      };
+    },
+  },
+  {
+    path: ["site", "list"],
+    summary: "What is to be entered, changed or taken off on the family tree's web site, person by person",
+    group: "people",
+    tree: true, quotes: true,
+    description:
+      "A thing is on the site as here when a file of the site had it or somebody said it was entered (strom site\n" +
+      "entered) — and nothing of it changed in the research since: another value, a source found later or the thing\n" +
+      "taken back puts it on the list by itself. How sure the research is of it stands\n" +
+      "beside it: a lead is no fact to enter. Named people, families or facts: all of theirs, with what is there.",
+    args: [{ name: "what", description: "people (P…), families (F…), facts (E…) or names (P….N); none: everything that is left", variadic: true }],
+    options: [{ name: "all", type: "boolean", description: `every person that is left, not the first ${LISTED}` }],
+    examples: ["strom site list", "strom site list P0001", "strom site list --all --json"],
+    run(ctx, { args, opts }) {
+      const tree = ctx.tree();
+      const some = args.length ? siteNamed(tree, args, true) : siteLines(tree).filter((l) => l.state !== "there");
+      const owners = [...byOwner(some)];
+      const shown = args.length || opts.all ? owners : owners.slice(0, LISTED);
+      return {
+        text: lines(
+          never(tree) ? FIRST : undefined,
+          ...(shown.length ? shown.flatMap(([id, ls]) => [`${ownerSaid(tree, id)}: ${countSaid(args.length ? ls : siteLines(tree, [tree.get<Person | Family>(id)!]))}`, table(ls.map(lineOf))]) : ["everything is on the site"]),
+          shown.length < owners.length ? `… ${owners.length - shown.length} more: strom site list --all` : undefined,
+          shown.length ? "entered there: strom site entered <E…|P….N|F…|P…>" : undefined,
+        ),
+        data: { items: shown.flatMap(([, ls]) => ls), left: owners.length },
+      };
+    },
+  },
+  {
+    path: ["site", "entered"],
+    summary: "Say what was entered on the family tree's web site (or taken off there): right after it was done",
+    group: "people",
+    tree: true,
+    writes: true,
+    description:
+      "Each with the value and the sources it has in the research now: say it only of what the site has whole. A person\n" +
+      "(P…): their names and facts (a marriage: its E…, who belongs to a family: F…). A thing taken back in the research: taken off the site. The next file of the site\n" +
+      "checks it (strom site compare).",
+    args: [{ name: "what", description: "facts (E…), names (P….N), families (F…: who belongs to them) or whole people (P…)", required: true, variadic: true }],
+    examples: ["strom site entered E0001 P0001.N", "strom site entered P0001"],
+    run(ctx, { args }) {
+      const tree = ctx.tree();
+      const r = siteEntered(tree, args);
+      const say = (word: string, ls: SiteLine[]) => ls.map((l) => `${l.key} (${l.owner}): ${word} — ${truncate(l.said || l.kind, 120)}`);
+      return {
+        text: lines(...say("on the site", r.entered), ...say("taken off the site", r.removed), r.same.length ? `on the site already: ${r.same.map((l) => l.key).join(", ")}` : undefined),
+        data: { entered: r.entered, removed: r.removed, same: r.same.map((l) => l.key) },
+      };
+    },
+  },
+  {
+    path: ["site", "compare"],
+    summary: "A fresh file exported from the family tree's web site against the research: what is there, what is not",
+    group: "people",
+    tree: true,
+    writes: true,
+    description:
+      "Marks what of the research the file has; what somebody said to be entered and a file of a later day has not is to be\n" +
+      "entered again (a file of the same day only says so; --fresh: it was made after the last entering). Nothing of\n" +
+      "the records changes: what the site has and the research has not comes in with strom sync.",
+    args: [{ name: "file", description: "the GEDCOM file the site exported (the whole tree)", required: true }],
+    options: [{ name: "fresh", type: "boolean", description: "the file was exported after the last thing was entered there" }],
+    examples: ["strom site compare family.ged", "strom site compare family.ged --fresh"],
+    run(ctx, { args, opts }) {
+      const tree = ctx.tree();
+      const file = ctx.resolvePath(args[0]!);
+      if (!fs.existsSync(file)) throw new UsageError(`there is no file ${args[0]}`, { code: "tree.empty", params: { file: args[0]! } });
+      const r = siteCompare(tree, file, { fresh: !!opts.fresh });
+      return {
+        text: lines(
+          `${r.day ? `the site's file of ${r.day}` : "the site's file"}: ${r.people.file} people, ${r.people.found} of them the research's; ${r.people.absent} people of the research are not in it`,
+          `${r.confirmed} things are on the site as here`,
+          r.unseen.length ? `${r.unseen.length} said to be entered ${r.decided ? "are not there — to be entered again" : "are not in it (a file of the same day: exported after the entering, add --fresh)"}:` : undefined,
+          r.unseen.length ? table(r.unseen.map(lineOf)) : undefined,
+          "what is left: strom site list",
+        ),
+        data: { ...r },
+      };
+    },
+  },
+);
