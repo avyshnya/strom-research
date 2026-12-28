@@ -150,7 +150,7 @@ test("a person entered there by hand has no ID the research knows: found by thei
     await w.ok(["name", "add", jan, "Johann /Lhotak/", "--kind", "alias"]);
     const wed = await addFact(w, fam, "MARR", "--date", "1865");
     await w.ok(["site", "entered", jan]);
-    assert.deepEqual(states(w), [`${fam} MARR new`, `${jan} DEAT new`, `${jan} NAME new`], "no document says them: not to enter, and never said to be entered with the rest");
+    assert.deepEqual(states(w), [`${fam} MARR new`, `${jan} DEAT new`, `${jan} NAME new`], "no source says them: not to enter, and never said to be entered with the rest");
     assert.ok((await w.ok(["site", "list", jan, "--json"])).json.items.some((l: SiteLine) => l.key === wed), "the list of a person says their marriage too");
   } finally {
     w.cleanup();
@@ -190,7 +190,7 @@ test("one line, nobody chooses: to enter → entered → confirmed; not in the s
     await w.ok(["event", "edit", birth, "--status", "probable", "--reason", "read in the register"]);
     const post = await addFact(w, jan, "OCCU", "--value", "weaver", "--date", "1870", "--status", "probable", "--cite", s);
     const guess = await addFact(w, jan, "OCCU", "--value", "smith", "--status", "lead");
-    assert.deepEqual(stage(w, guess), ["none", "no document says it"]);
+    assert.deepEqual(stage(w, guess), ["none", "not sure enough: lead"]);
     // what stands there and what it is to be, field by field; the guess is not in it
     const n = (await next(w))!;
     assert.deepEqual([n.owner, n.ids, n.add, n.lines.map((l) => l.key).sort()], [jan, ["I1"], undefined, [birth, post].sort()]);
@@ -200,7 +200,7 @@ test("one line, nobody chooses: to enter → entered → confirmed; not in the s
     await w.ok(["site", "entered", jan]);
     assert.deepEqual([stage(w, birth), stage(w, post), stage(w, guess)![0]], [["entered", ""], ["entered", ""], "none"]);
     assert.equal(await next(w), null);
-    assert.match((await w.ok(["site", "status"])).out, /to enter: 0 → entered: 2 → confirmed: \d+\nnot to enter: 1 — 1 no document says it/);
+    assert.match((await w.ok(["site", "status"])).out, /to enter: 0 → entered: 2 → confirmed: \d+\nnot to enter: 1 — 1 not sure enough: lead/);
     // the site's file has the birth, not the occupation
     const birthOnly = (day: string) => file(day, { more: ["1 SOUR @S1@"] }, itsRecord);
     await compare(w, "b.ged", birthOnly("3 JAN 2026"), "--fresh");
@@ -210,14 +210,16 @@ test("one line, nobody chooses: to enter → entered → confirmed; not in the s
     assert.deepEqual(stage(w, post), ["none", "tried 2 times: the site's file never had it"]);
     await w.ok(["event", "edit", post, "--value", "master weaver", "--reason", "the guild's book"]);
     assert.deepEqual(stage(w, post), ["enter", ""], "another value is tried anew");
-    // somebody remembers it: no document, not to enter
+    // somebody remembers it: a source, but how sure it is the status says
     const told = (await w.ok(["source", "add", "What her grandson remembers", "--kind", "family-memory", "--json"])).json.source.id;
     await w.ok(["cite", guess, told]);
-    assert.deepEqual(stage(w, guess), ["none", "no document says it"]);
+    assert.deepEqual(stage(w, guess), ["none", "not sure enough: lead"]);
     // surer now: on its way by itself
-    await w.ok(["cite", guess, s]);
-    await w.ok(["event", "edit", guess, "--status", "possible", "--reason", "an index"]);
+    await w.ok(["event", "edit", guess, "--status", "possible", "--reason", "he lived with her"]);
     assert.deepEqual(stage(w, guess), ["enter", ""]);
+    // the memory goes along as its source, said to be a memory
+    const todo = (await next(w))!.lines.find((l) => l.key === guess)!.todo;
+    assert.ok(todo.some((x) => x.includes("What her grandson remembers")) && todo.some((x) => x.startsWith("how reliable: somebody's memory")), JSON.stringify(todo));
     await w.ok(["check"]);
   } finally {
     w.cleanup();

@@ -103,11 +103,11 @@ export interface SiteStand extends SiteItem {
 const short = (parts: readonly string[]) => createHash("sha256").update(JSON.stringify(parts.map((p) => p.normalize("NFC")))).digest("hex").slice(0, 16);
 const live = (r: { retracted?: unknown; mergedInto?: unknown }) => !r.retracted && !r.mergedInto;
 
-/** The sources a fact cites that can be entered: documents alone, never a memory or a family tree (an import's is the site's own). */
+/** The sources a fact cites that can be entered, a memory too: where it is known from. Never an import's own (the site's tree itself). */
 function sourcesOf(tree: Tree, cites: readonly Citation[] | undefined): string[] {
   return [...new Set((cites ?? []).map((c) => c.source))].filter((id) => {
     const s = tree.get<Source>(id);
-    return !!s && live(s) && !s.imported && s.kind !== "family-memory" && s.kind !== "family-tree";
+    return !!s && live(s) && !s.imported;
   }).sort(idOrder);
 }
 
@@ -193,12 +193,17 @@ export function siteLine(item: SiteItem, m: SiteMark | undefined): SiteStand | u
   return { ...item, ...rest, state: add.length ? "sources" : "there" };
 }
 
-/** A document says it: a record, or an index, a book, a gravestone. A lead is a memory or somebody's tree. */
+/** How sure the research is to be of a fact for the site: each by its own status. */
 const SURE = new Set(["proven", "probable", "possible"]);
 /** Tried so many times and never on the site: trying again changes nothing. */
 const TRIES = 2;
-/** Nobody said how sure it is: by its own source. */
-const documented = (i: SiteItem) => (i.status ? SURE.has(i.status) : true) && i.cites.length > 0;
+/** What a thing lacks for the site. Its status decides; where nobody said one (a name), more than a memory or a tree is to say it. */
+function lacks(tree: Tree, i: SiteItem): string | undefined {
+  if (i.status && !SURE.has(i.status)) return `not sure enough: ${i.status}`;
+  if (!i.cites.length) return "no source says it";
+  const told = (id: string) => ["family-memory", "family-tree"].includes(tree.get<Source>(id)?.kind ?? "");
+  return !i.status && i.cites.every(told) ? "only a memory or a family tree says it, with no status of how sure it is" : undefined;
+}
 
 /** What the research has not decided: of whom an open hypothesis or an open conflict is. */
 function undecided(tree: Tree): Map<string, string[]> {
@@ -224,11 +229,12 @@ function stageOf(tree: Tree, l: SiteStand, r: Person | Family, f: SiteFile, open
   if (by.length) return not(`not decided: ${by.join(", ")}`);
   if (!live(r)) return not("the whole record was taken back: taken off the site by hand");
   if (l.state === "gone") return { ...l, stage: "enter" };
-  if (l.kind !== "FAMILY" && !documented(l)) return not("no document says it");
+  const lack = l.kind === "FAMILY" ? undefined : lacks(tree, l);
+  if (lack) return not(lack);
   if (r.type === "person") {
     if (l.key !== nameEid(r) && !isOn(f.marks, r)) {
       const name = nameItems(tree, r)[0]?.item;
-      if (!name || !documented(name)) return not("the person is not on the site and no document says their name");
+      if (!name || lacks(tree, name)) return not("the person is not on the site and their name cannot be entered yet");
     }
   }
   return { ...l, stage: "enter" };

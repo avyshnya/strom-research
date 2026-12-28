@@ -36,9 +36,13 @@ const FIELD: Record<keyof SiteFields, string> = { date: "date", place: "place", 
 /** The members of a family in words, from "child P0003, partner P0001". */
 const membersSaid = (tree: Tree, said: string) => said.split(", ").filter(Boolean).map((x) => { const [as, id] = x.split(" "); return `${as} ${ownerSaid(tree, id!)}`; });
 
+/** How far a source can be trusted, in words: a memory is a source too, said to be one. */
+const reliable = (s: Source | undefined) =>
+  [s?.kind === "family-memory" ? "somebody's memory" : s?.kind === "family-tree" ? "somebody's family tree" : `${s?.form ?? "unknown"} record`, `${s?.information ?? "unknown"} information`].join(", ");
+
 /** What to do at the site for one thing, field by field. */
 function toDo(tree: Tree, l: SiteLine): string[] {
-  const head = `  ${l.key}  ${l.kind}`;
+  const head = `  ${l.key}  ${l.kind}${l.status ? ` (${l.status})` : ""}`;
   if (l.state === "gone") return [`${head}  take off: ${l.there || l.said}`];
   const out: string[] = [];
   if (l.kind === "FAMILY") {
@@ -55,7 +59,7 @@ function toDo(tree: Tree, l: SiteLine): string[] {
   else out.push(`${head}  new`, `    ${l.said}`);
   for (const id of l.add ?? []) {
     const s = tree.get<Source>(id);
-    out.push(`    source ${id}: ${[s?.title, s?.locator, s?.callNumber, s?.url].filter(Boolean).join(" · ")}`);
+    out.push(`    source ${id}: ${[s?.title, s?.author, s?.locator, s?.callNumber, s?.url].filter(Boolean).join(" · ")}`, `      how reliable: ${reliable(s)}`);
   }
   return out;
 }
@@ -99,8 +103,8 @@ register(
     group: "people",
     tree: true, quotes: true,
     description:
-      "Nothing is to be chosen: strom says who is next and what of theirs. What a document says goes to the site, a lead\n" +
-      "never, nor what an open hypothesis or conflict is of; the research's value is the right one. The same one comes\n" +
+      "Nothing is to be chosen: strom says who is next and what of theirs. Each fact goes by its own status: proven, probable\n" +
+      "or possible to the site with its sources (a memory too, said to be one), a lead never, nor what an open hypothesis or conflict is of; the research's value is the right one. The same one comes\n" +
       "again until it is said to be entered (strom site entered) or not to have worked (strom site failed).",
     examples: ["strom site next", "strom site next --json"],
     run(ctx) {
