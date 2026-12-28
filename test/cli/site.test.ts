@@ -234,7 +234,7 @@ test("one line, nobody chooses: to enter → entered → confirmed; not in the s
     assert.deepEqual(stage(w, guess), ["enter", ""]);
     // the memory goes along as its source, said to be a memory
     const todo = (await next(w))!.lines.find((l) => l.key === guess)!.todo;
-    assert.ok(todo.some((x) => x.includes("What her grandson remembers")) && todo.some((x) => x.startsWith("how reliable: somebody's memory")), JSON.stringify(todo));
+    assert.ok(todo.some((x) => x.includes("What her grandson remembers")) && todo.some((x) => x.startsWith("how reliable: 1 of 3 — somebody's memory")), JSON.stringify(todo));
     await w.ok(["check"]);
   } finally {
     w.cleanup();
@@ -299,7 +299,7 @@ test("somebody new is added there as a relative of who is there; then the family
     assert.equal(early.code, 2);
     assert.match(early.err, /new on the site — first the number it gave them/);
     assert.equal((await w.run(["site", "number", marie, "Marie"])).code, 2);
-    assert.equal((await w.ok(["site", "number", marie, "https://www.example.org/profile-OYYV-4501245/marie", "--json"])).json.number, "I501245");
+    assert.equal((await w.ok(["site", "number", marie, "https://www.example.org/profile-ABCD-4501245/marie", "--json"])).json.number, "I501245");
     assert.equal((await w.run(["site", "number", fam.partners[0]!, "I501245"])).code, 2, "one number, one person");
     await w.ok(["site", "entered", marie]);
     const f = (await next(w))!;
@@ -312,6 +312,29 @@ test("somebody new is added there as a relative of who is there; then the family
     const seen = await compare(w, "b.ged", file("3 JAN 2026", {}, there, ["1 CHIL @I501245@"]), "--fresh");
     assert.match(seen.out, /4 people, 4 of them the research's/);
     assert.match(JSON.stringify(open(w).get<Person>(marie)!.originalIds), /MH:I501245.*1234567800000000000000000000ABCD9999/);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the same document under another address is there already; the site's own source is named by its shelfmark; nothing of the research's own goes along", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    const add = async (title: string, ...more: string[]): Promise<string> => (await w.ok(["source", "add", title, "--kind", "census", "--information", "primary", "--json", ...more])).json.source.id;
+    const list = await add("Список виборців, 1921 (P0001)", "--call-number", "ДАПО Р-1111 оп.2 спр.7", "--url", "https://archive.example/static/files/555/555304.jpg", "--locator", "№ 25");
+    const act = await add("Акт про смерть № 8", "--call-number", "ДАПО Р-2222 оп.3 спр.9", "--url", "https://archive.example/static/files/555/555999.jpg");
+    const talk = await add("What Jan said (P0001)", "--locator", "session 00000000-1111-2222-3333-444444444444");
+    const post = await addFact(w, jan, "OCCU", "--value", "weaver", "--status", "probable", "--cite", list);
+    const theirs = ["0 @S1@ SOUR", "1 TITL ДАПО р-1111 оп.2 — протоколи виборів, 1921", "0 @S2@ SOUR", "1 TITL Записи актів про смерть, 1947 — ДАПО ф. Р-2222, оп. 3, спр. 9", "0 @S3@ SOUR", "1 TITL Записи — ДАЧО ф. Р-2222, оп. 3, спр. 9"];
+    await compare(w, "a.ged", file("2 JAN 2026", { more: ["1 OCCU weaver", "2 SOUR @S1@", "3 PAGE спр.7, image 555304, №25 — https://archive.example/file-viewer/9974"] }, theirs));
+    assert.deepEqual(stage(w, post), ["confirmed", ""], "never cited twice");
+    await w.ok(["cite", post, act]);
+    await w.ok(["cite", post, talk]);
+    const todo = (await next(w))!.lines.find((l) => l.key === post)!.todo.join("\n");
+    assert.match(todo, /source: choose “Записи актів про смерть, 1947 — ДАПО ф\. Р-2222, оп\. 3, спр\. 9”/);
+    assert.match(todo, /page: ДАПО Р-2222 оп\.3 спр\.9, https:/);
+    assert.match(todo, /text: What Jan said\n/);
+    assert.doesNotMatch(todo, /P0001|00000000-1111|555304/);
   } finally {
     w.cleanup();
   }

@@ -6,7 +6,7 @@ import { register } from "../cli/registry.ts";
 import { lines, table, truncate } from "../cli/format.ts";
 import { UsageError } from "../core/errors.ts";
 import type { Family, Person, Source } from "../core/model.ts";
-import { isNew, ownerSaid, readSite, siteCompare, siteCount, siteEntered, siteFailed, siteLines, siteNamed, siteNext, siteNumber, type SiteFields, type SiteLine, type SiteStage, type SiteStand, type SiteState } from "../core/site.ts";
+import { isNew, ownerSaid, readSite, siteCite, siteCompare, siteCount, siteEntered, siteFailed, siteLines, siteNamed, siteNext, siteNumber, type SiteFields, type SiteLine, type SiteStage, type SiteStand, type SiteState } from "../core/site.ts";
 import type { Tree } from "../core/tree.ts";
 
 const SAID: Record<SiteState, string> = { there: "there", new: "to enter", changed: "to change", sources: "to add the source", gone: "to take off" };
@@ -60,8 +60,14 @@ function toDo(tree: Tree, l: SiteLine): string[] {
   else out.push(`${head}  new`, `    ${l.said}`);
   if (l.state === "changed") out.push(...why);
   for (const id of l.add ?? []) {
-    const s = tree.get<Source>(id);
-    out.push(`    source ${id}: ${[s?.title, s?.author, s?.locator, s?.callNumber, s?.url].filter(Boolean).join(" · ")}`, `      how reliable: ${reliable(s)}`);
+    const c = siteCite(tree, id);
+    out.push(
+      `    source ${id}, field by field:`,
+      c.source ? `      source: choose “${c.source}”` : `      source: choose the one on the site's list for this, else make it: ${c.of}`,
+      `      text: ${c.text}`,
+      ...(c.page ? [`      page: ${c.page}`] : []),
+      `      how reliable: ${c.quay} of 3 — ${reliable(tree.get<Source>(id))}`,
+    );
   }
   return out;
 }

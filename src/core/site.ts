@@ -23,7 +23,7 @@ import { UsageError } from "./errors.ts";
 import { foldText } from "./text.ts";
 import { idOrder } from "./idorder.ts";
 import { readJsonIfExists, stringifyCanonical } from "./json.ts";
-import type { Citation, Conflict, Event, Family, Hypothesis, Name, Person, Source } from "./model.ts";
+import type { Citation, Conflict, Event, Family, Hypothesis, Input, Name, Person, RecordSet, Source } from "./model.ts";
 import { nameEid } from "./namestatus.ts";
 import { joinIds } from "./originalids.ts";
 import { displayName, familiesAsPartner, primaryName } from "./people.ts";
@@ -59,6 +59,8 @@ export interface SiteFile {
   file?: { at: string; day?: string };
   /** What could not be entered, or was said to be and was not in a later file. */
   tries?: Record<string, SiteTries>;
+  /** The titles of the sources the site has, for one of them to be chosen there and none made twice. */
+  sources?: string[];
 }
 
 /** new: not there; changed: another value there; sources: a source of it is not there; gone: taken back here, still there. */
@@ -106,11 +108,11 @@ export interface SiteStand extends SiteItem {
 const short = (parts: readonly string[]) => createHash("sha256").update(JSON.stringify(parts.map((p) => p.normalize("NFC")))).digest("hex").slice(0, 16);
 const live = (r: { retracted?: unknown; mergedInto?: unknown }) => !r.retracted && !r.mergedInto;
 
-/** The sources a fact cites that can be entered, a memory too: where it is known from. Never an import's own (the site's tree itself). */
+/** The sources a fact cites that can be entered, a memory too: where it is known from. Never the site's tree itself (an import, a file taken in by strom sync). */
 function sourcesOf(tree: Tree, cites: readonly Citation[] | undefined): string[] {
   return [...new Set((cites ?? []).map((c) => c.source))].filter((id) => {
     const s = tree.get<Source>(id);
-    return !!s && live(s) && !s.imported;
+    return !!s && live(s) && !s.imported && !(s.kind === "family-tree" && s.input && tree.get<Input & { sync?: unknown }>(s.input)?.sync);
   }).sort(idOrder);
 }
 
@@ -189,7 +191,7 @@ export function siteItems(tree: Tree, r: Person | Family): SiteItem[] {
 
 export function readSite(tree: Tree): SiteFile {
   const f = readJsonIfExists<Partial<SiteFile>>(path.join(tree.root, ...SITE_FILE.split("/")));
-  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.tries ? { tries: f.tries } : {}) };
+  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.tries ? { tries: f.tries } : {}), ...(f?.sources ? { sources: f.sources } : {}) };
 }
 
 function writeSite(tree: Tree, next: SiteFile, op: { op: string; targets: string[]; summary: string }): void {
@@ -552,6 +554,55 @@ function pairFacts(events: readonly Event[], facts: readonly SFact[]): { same: M
   return { same, other };
 }
 
+/** The number the archive's own page of an image or a record has, at the end of its address (…/files/55/555304.jpg, …record1234567/). */
+const pageNumber = (url: string | undefined) => (url && !url.includes("?") ? /(\d{5,})(?:\.\p{L}+)?\/?$/u.exec(url)?.[1] : undefined);
+
+/** A shelfmark in a text: fond, inventory, file ("ф. Р-22, оп. 3, спр. 9", "Р-11 оп.2"). */
+function shelfmark(text: string | undefined): { archive?: string; fond: string; file?: string } | undefined {
+  const m = /(?:^|[^\p{L}\p{N}])((?:[рp]\s*-?\s*)?\d+)[\s,.]*(?:оп|inv|op)\.?\s*(\d+)(?:[\s,.]*(?:спр|сп|д|од\.?\s*зб|sign|k)\.?\s*(\d+))?/iu.exec(text ?? "");
+  if (!m) return undefined;
+  const archive = /(?:^|[^\p{L}])(\p{Lu}{4,6})(?=[^\p{L}]|$)/u.exec(text!)?.[1];
+  return { ...(archive ? { archive } : {}), fond: `${m[1]!.toLocaleLowerCase().replace("p", "р").replace(/[\s-]/gu, "")}/${m[2]}`, ...(m[3] ? { file: m[3] } : {}) };
+}
+
+/** Text of the research's own (its numbers of records, of conversations) is nothing for the site. */
+const forSite = (t: string | undefined) => (t && !/[\da-f]{8}-[\da-f]{4}-/iu.test(t) ? t.replace(/\s*\((?:[A-Z]\p{N}{4,}[,;\s]*)+\)/gu, "").trim() : "");
+
+/** A source as the fields of the site's citation take it. */
+export interface SiteCite {
+  /** The site's own source to choose, by the shelfmark (or a title alike); none known: the one it is of, in the research's words. */
+  source?: string;
+  of: string;
+  page: string;
+  text: string;
+  /** 3 an original's own word, 2 a later or second-hand one, 1 a memory or somebody's family tree. */
+  quay: 1 | 2 | 3;
+}
+
+export function siteCite(tree: Tree, id: string): SiteCite {
+  const s = tree.get<Source>(id)!;
+  const set = s.recordset ? tree.get<RecordSet>(s.recordset) : undefined;
+  // (a conversation kept in a program: its title says who told it and when, the rest is of the research alone)
+  const talk = [s.locator, s.callNumber].some((t) => t && !forSite(t));
+  const call = talk ? "" : forSite(s.callNumber || set?.callNumber);
+  const title = forSite(s.title) || s.title;
+  const mark = shelfmark(call) ?? shelfmark(set?.title);
+  const there = readSite(tree).sources ?? [];
+  const same = (exact: boolean) => there.find((t) => {
+    const m = shelfmark(t);
+    return !!m && !!mark && m.fond === mark.fond && (exact ? !!m.file && m.file === mark.file : !m.file) && (!m.archive || !mark.archive || m.archive === mark.archive);
+  });
+  const source = same(true) ?? same(false) ?? there.find((t) => words(t) === words(title));
+  const said = (s.transcript ?? "").replace(/\s+/gu, " ").trim();
+  return {
+    ...(source ? { source } : {}),
+    of: set ? [set.title, set.years].filter(Boolean).join(", ") : [title, s.author].filter(Boolean).join(", "),
+    page: [call, talk ? "" : forSite(s.locator), s.url].filter(Boolean).join(", "),
+    text: said ? `${title}: «${said.length > 600 ? `${said.slice(0, 600).replace(/\s\S*$/u, "")} …` : said}»` : title,
+    quay: s.kind === "family-memory" || s.kind === "family-tree" || talk ? 1 : s.information === "primary" && s.form === "original" ? 3 : 2,
+  };
+}
+
 /** Which of the research's sources the file's citations are: made of that source of the site, or of the same record. */
 function citedThere(tree: Tree, ids: readonly string[], cites: readonly SCite[], snap: Snapshot): string[] {
   if (!ids.length || !cites.length) return [];
@@ -563,8 +614,11 @@ function citedThere(tree: Tree, ids: readonly string[], cites: readonly SCite[],
   return ids.filter((id) => {
     const s = tree.get<Source>(id)!;
     const notes = s.notes.map((n) => n.text.toLocaleLowerCase());
-    const mine = [s.title, s.locator, s.callNumber, s.url, s.transcript].map(words).filter((t) => t.length >= ENOUGH);
+    const mine = [s.title, forSite(s.title), s.locator, s.callNumber, s.url, s.transcript].map(words).filter((t) => t.length >= ENOUGH);
+    const page = pageNumber(s.url);
     return theirs.some((t) => {
+      // the same image or record under another address of the archive's: the number of its page is there
+      if (page && t.texts.some((x) => ` ${x} `.includes(` ${page} `))) return true;
       const xref = t.key.replace(/^x:/, "").toLocaleLowerCase();
       if (program && notes.some((n) => new RegExp(`(?<![\\p{L}\\p{N}])${program.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*:\\s*@?${xref}(?![\\p{L}\\p{N}])`, "u").test(n))) return true;
       return mine.some((a) => t.texts.some((b) => a === b || inside(a, b) || inside(b, a) || (b.includes("\uFFFD") && sameWords(a, b))));
@@ -741,7 +795,8 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean; b
     const found = new Set(at.values());
     const strangers = [...snap.persons.values()].filter((x) => x.key.startsWith("x:") && !found.has(x.key)).map((x) => ({ id: x.key.slice(2), name: (x.names[0] ?? "").replace(/\//gu, " ").replace(/\s+/gu, " ").trim() }));
     const confirmed = Object.entries(marks).filter(([key, m]) => !m.entered && siteLine(items.get(key)!, m)?.state === "there").length;
-    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(Object.keys(tries).length ? { tries } : {}) };
+    const titles = [...new Set([...(snap.sources?.values() ?? [])].map((s) => s.title?.replace(/\s+/gu, " ").trim()).filter((t): t is string => !!t))].sort();
+    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(Object.keys(tries).length ? { tries } : {}), ...(titles.length ? { sources: titles } : {}) };
     writeSite(tree, next, { op: "site.compare", targets: [], summary: `the site's file${day ? ` of ${day}` : ""} compared: ${confirmed} things there` });
     return { ...(day ? { day } : {}), people: { file: snap.persons.size, found: known, absent: people.length - known, new: people.filter((p) => !at.has(p.id) && isNew(p)).length }, strangers, confirmed, unseen, decided };
   });
