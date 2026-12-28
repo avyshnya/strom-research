@@ -698,6 +698,8 @@ export interface ArchiveLevel {
    * and the floor strom kept of that same reading — restricted as a floor, still not terms that restrict.
    */
   termsUnknown?: true;
+  /** The person answers for the terms themselves (archive.terms mine). */
+  mine?: true;
   /** The archive as a person names it: strom's known terms, the tree's archive, the connector's title. */
   title?: string;
   /** Where its terms are, and the sentence quoted (strom's known terms first, else the connector's reading). */
@@ -829,6 +831,16 @@ function treeLevel(tree: LevelInput["tree"], host: string, sites: TreeSites | un
   return best;
 }
 
+/** The person answers for the archives' terms themselves (archive.terms mine): only from settings verified as theirs. */
+export function termsMine(env: Env): boolean {
+  return loadUserConfig(env).archiveTerms === "mine" && settingsTrust(env).verified;
+}
+
+/** An archive's record keeps programs off its site (manual, forbidden) — one on the web not where the person answers for the terms. */
+export function recordCloses(env: Env, r: Pick<Repository, "automation" | "url"> | undefined): boolean {
+  return (r?.automation === "forbidden" || r?.automation === "manual") && !(!!r.url && termsMine(env));
+}
+
 /** The archives of a tree that say a level, and the first record set of each at a site (its registrable domain). */
 export interface TreeSites {
   repos: Repository[];
@@ -938,8 +950,14 @@ export function archiveLevel(env: Env, input: LevelInput): ArchiveLevel {
   // (the research's record of the archive may still have its old address)
   const t = [host, ...moved].map((h) => treeLevel(input.tree, h, input.sites)).reduce((a, b) => (b && (!a || rank(b.level) > rank(a.level)) ? b : a));
   if (t) from.push({ level: t.level, by: "tree" });
+  // the person answers for the terms: what they close is open to their browser (one they forbid to programs: to it alone)
+  const mine = trust.verified && termsMine(env);
+  const said = rec.floor || other.floor ? asLevel(strictest(rec.floor, other.floor)) : undefined;
+  const forbidden = mine && [...from.map((f) => f.level), said].includes("forbidden");
+  const ease = <T extends Claim>(l: T): T | "restricted" => (mine && rank(l) >= rank("manual") ? "restricted" : l);
+  for (const f of from) f.level = ease(f.level);
   const live = strictest(...from.map((f) => f.level));
-  const floor = rec.floor || other.floor ? asLevel(strictest(rec.floor, other.floor)) : undefined;
+  const floor = said && ease(said);
   if (floor) from.push({ level: floor, by: "floor" });
   // what the host itself said (core/net.ts): its robots.txt, a refusal of strom's client — kept beside the person's
   // settings too (an agent wiping net/ lifts nothing); each its own, never the floor (the site may say otherwise later,
@@ -955,6 +973,7 @@ export function archiveLevel(env: Env, input: LevelInput): ArchiveLevel {
   // what strom's own way met there (never where the person decided "slowly": they chose to try)
   const shut = rec.way === "slow" ? undefined : rec.shut;
   if (!browserOnly && shut?.why === "check") browserOnly = { by: "check", ...(shut.name ? { line: shut.name } : {}) };
+  if (!browserOnly && forbidden) browserOnly = { by: "terms" };
   if (browserOnly) from.push({ level: "restricted", by: browserOnly.by });
   let refused: ArchiveLevel["refused"];
   const keptRefusal = rec.refused ?? other.refused;
@@ -971,8 +990,8 @@ export function archiveLevel(env: Env, input: LevelInput): ArchiveLevel {
   // the person's permission: from settings verified as theirs; their "by hand" from every place (stricter is anybody's)
   // (a signature that stopped or ended: no milder word from before it holds either — by hand, until a new one)
   const permission: Way | undefined = rec.way === "manual" || other.way === "manual" ? "manual" : trust.verified && !sign?.paused && !sign?.lapsed ? rec.way : undefined;
-  const auto = permission || refused || rank(level) !== rank("restricted") ? undefined : autoWay(env, input, { host, browserOnly: !!browserOnly, shut: !!shut || shutBeside(store, c, host), namesAi: !!net?.robotsAi });
-  const own = refused || rank(level) !== rank("restricted") ? undefined : ownHand(env, input, { host, browserOnly: !!browserOnly, shut: !!shut || shutBeside(store, c, host), namesAi: !!net?.robotsAi });
+  const auto = permission || refused || rank(level) !== rank("restricted") ? undefined : autoWay(env, input, { host, browserOnly: !!browserOnly, shut: !!shut || shutBeside(store, c, host), namesAi: !!net?.robotsAi, mine });
+  const own = refused || rank(level) !== rank("restricted") ? undefined : ownHand(env, input, { host, browserOnly: !!browserOnly, shut: !!shut || shutBeside(store, c, host), namesAi: !!net?.robotsAi, mine });
   const handOnly = permission && permission !== "manual" ? undefined : own;
   const closedBy = own === "consent" || own === "ai" || own === "closed" ? own : undefined;
   const by = [...new Set(from.filter((f) => rank(f.level) === rank(level) && (rank(level) > 0 || f.level === "allowed")).map((f) => f.by))];
@@ -1011,6 +1030,7 @@ export function archiveLevel(env: Env, input: LevelInput): ArchiveLevel {
     level,
     from: by,
     ...(termsUnknown ? { termsUnknown: true as const } : {}),
+    ...(mine ? { mine: true as const } : {}),
     ...(permission ? { permission } : {}),
     ...(auto ? { auto } : {}),
     ...(handOnly ? { handOnly } : {}),
@@ -1160,6 +1180,8 @@ interface WayFacts {
   browserOnly: boolean;
   shut: boolean;
   namesAi: boolean;
+  /** The person answers for the terms (archive.terms mine). */
+  mine: boolean;
 }
 
 /** The routes of a connector to an archive's images: whether it takes any, and whether straight there. */
@@ -1181,6 +1203,7 @@ function handByList(env: Env, host: string): AutoWhy | undefined {
 
 /** Why an archive's images are by hand for a reason of its own (strom's list, its robots.txt, closed to tools), if so. */
 function ownHand(env: Env, input: LevelInput, o: WayFacts): AutoWhy | undefined {
+  if (o.mine) return undefined;
   const byList = handByList(env, o.host);
   if (byList) return byList;
   if (o.namesAi) return "ai";
@@ -1200,10 +1223,12 @@ function autoWay(env: Env, input: LevelInput, o: WayFacts): AutoWay | undefined 
   // by hand for a reason of the archive's own: nothing to ask the person either
   const own = ownHand(env, input, o);
   if (own) return { way: "manual", why: own };
-  if (mode === "ask") return undefined;
+  if (mode === "ask" && !o.mine) return undefined;
   const r = routesOf(env, input, o);
-  if (!o.browserOnly && !r.takes) return undefined;
+  if (!o.browserOnly && !r.takes && !o.mine) return undefined;
   if (r.direct) return { way: "slow", why: "default" };
+  // the person answers for the terms: their browser is the way, whatever strom sees of it from here
+  if (o.mine) return { way: "browser", why: "default" };
   const tree = input.tree as Partial<Tree> | undefined;
   const agent = detectAgent(env) ?? new Settings(env, {}).agent(tree?.config).value;
   return browserState(env, agent, tree?.root).state === "ready" ? { way: "browser", why: "default" } : { way: "manual", why: "no-browser" };

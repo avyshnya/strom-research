@@ -43,7 +43,7 @@ import { taskRecordsets } from "../core/frontier.ts";
 import { reviewItems } from "../core/review.ts";
 import { byHandOnly, listConnectors, missingConsents, readyConnectors, routeOf, type Connector } from "../core/connector.ts";
 import { clock, clockUp, hostAllowed, hostState, leftAloneFor, REFUSED_FOREVER } from "../core/net.ts";
-import { archiveLevel, archivesMode, autoReason, browserPace, wayOf, type PendingQuestion } from "../core/terms.ts";
+import { archiveLevel, archivesMode, autoReason, browserPace, recordCloses, wayOf, type PendingQuestion } from "../core/terms.ts";
 import type { Env } from "../core/paths.ts";
 import { troubleAsks } from "../core/archivetrouble.ts";
 import { onHost, permissionQuestions, setHosts } from "../core/archivewait.ts";
@@ -846,7 +846,7 @@ interface BookRoute {
  */
 function bookRoute(tree: Tree, b: RecordSet, ready: Ready): BookRoute | undefined {
   const repo = b.repository ? tree.get<Repository>(b.repository) : undefined;
-  if (repo?.automation === "forbidden" || repo?.automation === "manual") return undefined;
+  if (recordCloses(tree.env, repo)) return undefined;
   const c = ready(b.url)[0];
   if (!c) return undefined;
   const part = c.manifest.can.includes("part");
@@ -890,7 +890,9 @@ function imagesLines(tree: Tree, b: RecordSet, route: BookRoute | undefined, sha
   const repo = b.repository ? tree.get<Repository>(b.repository) : undefined;
   // an archive only a person's browser reaches (strom's list of archives, its robots.txt) without the person's
   // permission "through the browser", or one whose images the person keeps by hand: by hand, never a connector built
-  const byHand = handOnly || wayHand || repo?.automation === "forbidden" || repo?.automation === "manual";
+  const byHand = handOnly || wayHand || recordCloses(tree.env, repo);
+  // one its terms close, and the person answers for them: their browser, never a connector built
+  const viaBrowser = !byHand && (repo?.automation === "forbidden" || repo?.automation === "manual");
   // the connector and its book, in the form strom fetch takes them; the whole command once in a brief
   const fetch = route
     ? `    fetch: ${route.connector} ${route.book ?? `<book: its ID on the portal — strom fetch ${route.connector} --find "<place>" lists them>`}${shape ? ` — strom fetch ${route.connector} ${route.book ?? "<book>"} --images <from-to> --recordset ${b.id}` : ""}${
@@ -907,6 +909,7 @@ function imagesLines(tree: Tree, b: RecordSet, route: BookRoute | undefined, sha
     if (finder && !byHand) return [`    no images here yet — ${finderText(finder, b)}${finder.why === "consent" ? "" : `: ${byHandAsk(b, true)}, then take the next task`}`];
     // only a person's browser reaches it: never a connector to build, the images by hand with their numbers
     if (handOnly && !route) return [`    no images here yet — the user saves them by hand (never scrape an archive; only a person's browser reaches this archive): ${byHandAsk(b, true)} — saved into the inbox folder strom makes, they bring the task back by themselves; take the next task meanwhile`];
+    if (viaBrowser) return ["    no images here yet — through your browser, one page at a time (the person answers for this archive's terms)"];
     if (b.url && !byHand)
       return [`    no images here yet, and no connector for this archive — build one now (strom connector new <name> --url <portal>, then its DISCOVERY.md; tell the user in a sentence), then strom fetch; the user saves them by hand only where the archive does not allow automation`];
     return [`    no images here yet — the user saves them by hand (never scrape an archive): ${byHandAsk(b, true)}, then take the next task`];
@@ -935,6 +938,8 @@ function imagesLines(tree: Tree, b: RecordSet, route: BookRoute | undefined, sha
         ? `    more: by the user's hand — ${byHandAsk(b, false)}`
         : finder
           ? `    more: ${finderText(finder, b)}${finder.why === "consent" ? "" : `: ${byHandAsk(b, false)}`}`
+          : viaBrowser
+            ? "    more: through your browser, one page at a time (the person answers for this archive's terms)"
           : b.url
             ? "    more: no connector for this archive yet — build one (strom connector new <name> --url <portal>)"
             : ""),
@@ -1018,14 +1023,14 @@ function placeConnectors(tree: Tree, sets: RecordSet[], places: Set<string>, key
   const books = [...sets, ...tree.list<RecordSet>("recordset").filter((b) => !sets.includes(b) && (b.places ?? []).flatMap(keys).some((k) => places.has(k)))];
   for (const b of books) {
     const repo = repoOf(b.repository);
-    if (repo?.automation === "forbidden" || repo?.automation === "manual") continue;
+    if (recordCloses(tree.env, repo)) continue;
     urls.push({ url: b.url, ...(repo ? { archive: repo.name } : {}) }, { url: repo?.url, ...(repo ? { archive: repo.name } : {}) });
   }
   for (const pl of tree.list<Place>("place"))
     if (pl.names.some((n) => keys(n.name).some((k) => places.has(k))))
       for (const j of pl.jurisdictions) {
         const repo = repoOf(j.repository);
-        if (repo && repo.automation !== "forbidden" && repo.automation !== "manual") urls.push({ url: repo.url, archive: repo.name });
+        if (repo && !recordCloses(tree.env, repo)) urls.push({ url: repo.url, archive: repo.name });
       }
   const serving = new Map<string, string | undefined>();
   for (const u of urls) for (const c of [...ready(u.url), ...installed(u.url).filter((x) => x.manifest.can.includes("find"))].slice(0, 1)) if (!serving.has(c.name) || !serving.get(c.name)) serving.set(c.name, u.archive);
@@ -1820,7 +1825,7 @@ export function buildBrief(
   // only the parts the level uses — of getting images, those of how this task's record sets get them (none named:
   // every way)
   // (a connector that fetches none of a book's images is no reason to build one: its images come by hand)
-  const repoByHand = (b: RecordSet) => ["forbidden", "manual"].includes((b.repository ? tree.get<Repository>(b.repository) : undefined)?.automation ?? "");
+  const repoByHand = (b: RecordSet) => recordCloses(tree.env, b.repository ? tree.get<Repository>(b.repository) : undefined);
   const noRoute = (b: RecordSet) => !routes.get(b.id) && finders.get(b.id)?.why !== "consent";
   const conditions = [
     ...(sets.some((b) => !noRoute(b)) || !sets.length ? ["connector"] : []),

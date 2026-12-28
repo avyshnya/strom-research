@@ -379,7 +379,7 @@ export function browserGate(o: Parameters<typeof webGate>[0] & { /** strom media
     const blocked = hostBlocked(netDirOf(o.shared, o.tree), g.host, o.now ?? Date.now());
     return { allow: true, host: g.host, url: g.url, level: g.level, human: true, ...(by === "image" || !g.allow ? { consent: true } : {}), ...(blocked ? { blocked } : {}) };
   }
-  if (g.allow || !g.level || (g.why !== "browser" && g.why !== "images" && !(g.why === "robots" && turnedByRobots(o, g)))) return g;
+  if (g.allow || !g.level || (g.why !== "browser" && g.why !== "images" && !(g.why === "robots" && (g.level.mine || turnedByRobots(o, g))))) return g;
   const a = g.level;
   const image = imageUrl(o.url);
   const may = allows(a, image ? "images" : "pages", "browser");
@@ -395,7 +395,7 @@ export function browserGate(o: Parameters<typeof webGate>[0] & { /** strom media
   }
   const target = `${u.pathname}${u.search}`;
   const known = knownDisallow(g.host);
-  if (known.length) {
+  if (known.length && !a.mine) {
     const v = toolRobotsVerdict({ at: 0, status: 200, groups: [{ agents: ["*"], allow: [], disallow: known }] }, target, []);
     if (!v.allowed)
       return { ...g, why: "robots", robots: { line: v.line!, path: target }, reason: `strom: strom's list of archives keeps automated tools off ${target} of ${g.host} ("${v.line}") — not through the browser either. ${otherWay(g.host, o.url, o.task)}` };

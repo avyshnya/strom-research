@@ -9,6 +9,7 @@ import type { Context } from "../cli/context.ts";
 import { ui, type UIKey } from "../cli/ui.ts";
 import { LIST_PAGE_MAX, counted, lines, moreLine, narrowLine, paginate, shellArg, table, truncate } from "../cli/format.ts";
 import { UsageError } from "../core/errors.ts";
+import { userWords } from "../core/said.ts";
 import {
   LESSON_DETAIL_MAX,
   LESSON_MAX,
@@ -666,17 +667,6 @@ const nowKey = (kind: "user" | "import" | "research"): UIKey => (kind === "user"
 function reasoningWords(lang: string, text: string | undefined): string {
   const m = text?.startsWith(SETTLED) ? /^[^(]*\(([^,)]+)/u.exec(text) : null;
   return m ? ui(lang, "ui.conflict.proposal.settled", { ref: m[1]! }) : (text ?? "");
-}
-
-/**
- * What the user said in the conversation, as an agent enters it (conflict resolve --said): a date and their words in
- * quotes, or refused — a decision is never the user's on an agent's bare word that it is.
- */
-function userWords(text: string): string {
-  const said = text.trim();
-  if (!/\d{4}/u.test(said) || !/["“„«][^"“”„«»]*[\p{L}\p{N}][^"“”„«»]*["”“»]/u.test(said))
-    throw new UsageError("--said is the date and the user's own words in quotes", { hint: `--said '2026-01-31: "keep the record"'`, code: "conflict.said" });
-  return said;
 }
 
 function decisionNote(lang: string, text: string): string {

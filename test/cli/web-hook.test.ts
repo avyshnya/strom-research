@@ -657,6 +657,28 @@ test("an archive's level is not its neighbour's under a name the state's archive
   w.cleanup();
 });
 
+test("archive.terms mine: what the terms and the research close opens to the person's browser alone; only by the person's own words from an agent; keep closes it again", opts, async () => {
+  const w = new World();
+  await w.withTree();
+  await w.ok(["repo", "add", "By hand", "--country", "UA", "--url", "https://hand-example.org", "--automation", "manual"]);
+  await w.ok(["repo", "add", "Closed", "--country", "UA", "--url", "https://closed-example.org", "--automation", "forbidden"]);
+  const claude = { env: { CLAUDECODE: "1" } };
+  const may = async (url: string, ...more: string[]) => (await w.run(["net", "web", "--check", url, ...more])).out.split("\n")[0]!;
+  assert.match(await may("https://closed-example.org/film/1", "--browser"), /: refused$/);
+  assert.notEqual((await w.run(["config", "set", "archive.terms", "mine"], claude)).code, 0, "never an agent by itself");
+  assert.notEqual((await w.run(["config", "set", "archive.terms", "mine", "--said", "he agreed"], claude)).code, 0, "no words of theirs");
+  assert.match(await may("https://closed-example.org/film/1", "--browser"), /: refused$/);
+  await w.ok(["config", "set", "archive.terms", "mine", "--said", '2026-01-31: "no archive is closed"'], claude);
+  assert.match(await may("https://closed-example.org/film/1", "--browser"), /: allowed$/);
+  assert.match(await may("https://closed-example.org/film/1"), /: refused$/, "its terms name programs: the person's browser alone");
+  assert.match(await may("https://hand-example.org/book/1"), /: allowed$/);
+  assert.match(await may("https://hand-example.org/book/1.jpg", "--browser"), /: allowed$/);
+  await w.ok(["config", "set", "archive.terms", "keep"], claude);
+  assert.match(await may("https://closed-example.org/film/1", "--browser"), /: refused$/);
+  assert.match(await may("https://hand-example.org/book/1.jpg", "--browser"), /: refused$/);
+  w.cleanup();
+});
+
 test("past the soft threshold of a site (its mirrors counted together): never refused for the number, one request per WEB_SOFT_GAP_MS to the whole site, the connector advised once with its exact line; past web.perHost refused in a run, the site named, the connector the way on", opts, async () => {
   const w = new World();
   await w.withTree();

@@ -5608,6 +5608,7 @@
   "ui.archives.all.now.ask": "vždy se zeptat",
   "ui.archives.all.now.manual": "jen ručně",
   "ui.consents.archive.default": "výchozí cesta stromu, bez rozhodnutí: {way}",
+  "ui.consent.archive.terms": "Odpovídat za podmínky archivů sami: žádný archiv nebude agentovi zavřený, snímky půjdou po jednom přes váš prohlížeč?",
   "ui.consent.archive.way.auto": "Stahovat snímky z archivů, které omezují automatické stahování, výchozí cestou a bez otázky na každý archiv?",
   "ui.consent.archive.way.ask": "Ptát se na každý archiv, který omezuje automatické stahování (teď: jen ručně)?",
   "ui.archive.chosen": "✓ {title}: {way}. Změnit: nastavení → Archivy.",

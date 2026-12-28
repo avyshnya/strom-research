@@ -77,6 +77,7 @@ import { bookTuned, bookViewSizes, forgetTuning, keyTuningOf, readingOf, selfTun
 import { loadAliases } from "../core/modelkey.ts";
 import { ownModel } from "../agents/models.ts";
 import { EXIT, NeedsConsentError, NeedsInputError, StromError, UsageError, type Need } from "../core/errors.ts";
+import { userWords } from "../core/said.ts";
 import { censusProposal } from "../core/census.ts";
 import { raiseHouseTasks } from "../core/houseauto.ts";
 import { update } from "../core/records.ts";
@@ -2191,7 +2192,7 @@ function isFolder(p: string): boolean {
 }
 
 /** false: the person said no in their terminal to what needs their own yes there (requireHumanYes) — nothing changed. */
-async function setUserSetting(ctx: Context, key: string, value: string | number | undefined): Promise<boolean> {
+async function setUserSetting(ctx: Context, key: string, value: string | number | undefined, words?: string): Promise<boolean> {
   const s = ctx.settings;
   // devices.mode off stored as off (the person's: kept, never taken for the default, which is on)
   devicesDecision(ctx, key, value);
@@ -2305,6 +2306,18 @@ async function setUserSetting(ctx: Context, key: string, value: string | number 
       "archive.pace",
       ui(ctx.uiLang(), "ui.consent.archive.pace", { seconds: secondsIn(ctx.uiLang(), pace.minIntervalMs), n: pace.perHour }),
     );
+  }
+  // What the archives' terms close: the person alone answers for them — an agent enters it with their own words.
+  if (key === "archive.terms") {
+    if (value === "mine" && s.config.archiveTerms !== "mine" && !words)
+      ctx.requireHuman(
+        "Answer yourself for what the archives' terms say: no archive closed to the agent, its images one at a time through your browser?",
+        "strom config set archive.terms mine",
+        "archive.terms",
+        ui(ctx.uiLang(), "ui.consent.archive.terms"),
+      );
+    if (value === "mine" && words) s.config.archiveTermsSaid = words;
+    else if (value !== "mine") delete s.config.archiveTermsSaid;
   }
   // How strom goes to archives nothing was decided for: milder by the person alone, stricter by anyone.
   if (key === "archive.way") {
@@ -2452,11 +2465,14 @@ register(
       "only, never with the research; agent only by the user in their own terminal or, for one research, in the Strom app on",
       "this computer (an agent is refused, code 4).",
     ].join("\n"),
-    options: [{ name: "for-tree", type: "boolean", description: "only for the current tree (saved in its strom.json)" }],
+    options: [{ name: "for-tree", type: "boolean", description: "only for the current tree (saved in its strom.json)" },
+      { name: "said", type: "string", value: "<text>", description: "archive.terms mine entered by an agent: the date and the user's own words of this conversation in quotes" }],
     examples: ["strom config set lang cs", 'strom config set shared "/Volumes/Big/strom-shared"', "strom config set model.vision opus --for-tree", "strom config set run.minutes 45", "strom config set hypotheses.decide person --for-tree"],
     run: async (ctx, { args, opts }) => {
       const def = settingDef(args[0]!);
       const value = checkValue(def, args[1]!, (p) => ctx.resolvePath(p), ctx.env);
+      if (opts.said !== undefined && def.key !== "archive.terms") throw new UsageError("--said goes with archive.terms only", { hint: `strom config set ${def.key} ${args[1]!}` });
+      const words = opts.said === undefined ? undefined : userWords(String(opts.said));
       // In their own terminal the user reads what full means and says yes once more.
       if (def.key === "agent.permissions" && value === "full" && ctx.settings.agentPermissions() !== "full" && !opts["for-tree"] && ctx.interactive && !isAgent(ctx.env)) {
         const lang = ctx.uiLang();
@@ -2487,7 +2503,7 @@ register(
         text = `${def.key} = ${display(ctx, def, value)}${who} for tree "${tree.config.name}"`;
         data = { key: def.key, value, scope: "tree", ...(forAgent ? { agent: forAgent } : {}) };
       } else {
-        if (!(await setUserSetting(ctx, def.key, value))) return kept(ctx, def);
+        if (!(await setUserSetting(ctx, def.key, value, words))) return kept(ctx, def);
         text = `${def.key} = ${display(ctx, def, value)}${who}`;
         data = { key: def.key, value, scope: "user", ...(forAgent ? { agent: forAgent } : {}) };
         // Claude Code's folder: the variable of the environment, when it says another, wins — said in one sentence

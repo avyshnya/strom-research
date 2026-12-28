@@ -99,6 +99,9 @@ export interface UserConfig {
   archivePace?: string;
   /** How strom goes to a restricted archive the person decided nothing for: auto (the default), ask or manual (core/terms.ts archivesMode). */
   archiveWay?: string;
+  archiveTerms?: string;
+  /** The owner's own words archive.terms mine rests on, where an agent entered them. */
+  archiveTermsSaid?: string;
   /** A person's pace for the images the agent's browser saves: "<seconds> <requests an hour>" (core/terms.ts browserPace). */
   browserPace?: string;
   /** The browser the agent's Claude in Chrome uses on this computer, as its list of connected browsers names it (browser.name). */
@@ -322,6 +325,8 @@ export const GATE_OFF = "off";
 /** How strom goes to a restricted archive the person decided nothing for (archive.way), from the mildest to the strictest. */
 export const ARCHIVE_WAYS = ["auto", "ask", "manual"] as const;
 export type ArchiveWaySetting = (typeof ARCHIVE_WAYS)[number];
+/** Who answers for what an archive's terms say (archive.terms): strom keeps to them, or the person answers for them. */
+export const ARCHIVE_TERMS = ["keep", "mine"] as const;
 
 /**
  * Minutes the bridge (strom live) runs on with nobody asking it and nobody working in the tree, then ends by itself
@@ -415,6 +420,7 @@ export const SETTINGS: SettingDef[] = [
   // terms restrict automation, slowly — with the user's permission, else by default (core/terms.ts).
   { key: "archive.pace", env: "", tree: false, kind: "pace", description: "a person's pace for the images of an archive whose terms restrict automated access, taken slowly: seconds between two images, then requests to the archive an hour, its catalogue counted too (default \"10 120\"; auto: the default) — the service's own pace stays the slowest; one archive's own: strom allow host <host> --pace/--per-hour — only you set it" },
   // Read from the config file only; milder (ask → auto, manual → anything) by the user alone, stricter by anyone.
+  { key: "archive.terms", env: "", tree: false, kind: "choice", choices: ARCHIVE_TERMS, description: "what an archive's terms close to programs: keep (default — strom keeps to them) or mine (you answer for them: no archive is closed, its images one at a time through your browser, or slowly through strom; a site that refused strom or checks for a person stays as it is) — an agent may only go back to keep, or enter your own words: --said" },
   { key: "archive.way", env: "", tree: false, kind: "choice", choices: ARCHIVE_WAYS, description: "how strom takes the images of an archive whose terms restrict automated access (or are not known) where you decided nothing for it: auto (default — slowly through strom, else through the agent's browser, else by hand: the first way the archive lets, without a question; by hand where it wants its own consent first or names AI tools it keeps out), ask (a question for each archive) or manual (by hand only) — your decision for one archive goes first: strom allow archive <host> --way slow|browser|manual; an agent may only make it stricter" },
   // Read from the config file only, changed by the user alone: how fast the agent's browser saves the images of an
   // archive only a person's browser goes to, once the user allowed it "through the browser" (core/terms.ts browserPace).
@@ -566,6 +572,7 @@ const FIELDS: Record<string, string> = {
   "run.confirm": "runConfirm",
   "archive.pace": "archivePace",
   "archive.way": "archiveWay",
+  "archive.terms": "archiveTerms",
   "browser.pace": "browserPace",
   "browser.name": "browserName",
   "read.app": "readApp",
