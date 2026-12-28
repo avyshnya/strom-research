@@ -559,6 +559,11 @@ function pairFacts(events: readonly Event[], facts: readonly SFact[]): { same: M
 /** The number the archive's own page of an image or a record has, at the end of its address (…/files/55/555304.jpg, …record1234567/). */
 const pageNumber = (url: string | undefined) => (url && !url.includes("?") ? /(\d{5,})(?:\.\p{L}+)?\/?$/u.exec(url)?.[1] : undefined);
 
+/** The image of a film an address opens at (…/film/120339044?i=373, …/ark:/61903/3:1:ABCD?i=373): the same number under each of its addresses. */
+const imageAt = (t: string | undefined) => /[?&]i=(\d+)/u.exec(t ?? "")?.[1];
+/** The numbers of the entries a text names ("№ 10", "№10"). */
+const entriesIn = (t: string) => new Set([...t.matchAll(/№\s*(\d+)/gu)].map((m) => m[1]!));
+
 /** A shelfmark in a text: fond, inventory, file ("ф. Р-22, оп. 3, спр. 9", "Р-11 оп.2"). */
 function shelfmark(text: string | undefined): { archive?: string; fond: string; file?: string } | undefined {
   const m = /(?:^|[^\p{L}\p{N}])((?:[рp]\s*-?\s*)?\d+)[\s,.]*(?:оп|inv|op)\.?\s*(\d+)(?:[\s,.]*(?:спр|сп|д|од\.?\s*зб|sign|k)\.?\s*(\d+))?/iu.exec(text ?? "");
@@ -641,14 +646,17 @@ function citedThere(tree: Tree, ids: readonly string[], cites: readonly SCite[],
   const program = snap.program?.split(/\s+/)[0]?.toLocaleLowerCase();
   const theirs = cites.map((c) => {
     const s = snap.sources?.get(c.source);
-    return { key: c.source, texts: [c.page, citedWords(c), s?.title, s?.text, s?.page, s?.url].map(words).filter(Boolean) };
+    return { key: c.source, image: imageAt(c.page) ?? imageAt(s?.url), entries: entriesIn([c.page, citedWords(c), s?.title].join(" ")), texts: [c.page, citedWords(c), s?.title, s?.text, s?.page, s?.url].map(words).filter(Boolean) };
   });
   return ids.filter((id) => {
     const s = tree.get<Source>(id)!;
     const notes = s.notes.map((n) => n.text.toLocaleLowerCase());
     const mine = [s.title, forSite(s.title), s.locator, s.callNumber, s.url, s.transcript].map(words).filter((t) => t.length >= ENOUGH);
     const page = pageNumber(s.url);
+    const [image, entries] = [imageAt(s.url), entriesIn([s.title, s.locator].join(" "))];
     return theirs.some((t) => {
+      // the same image of a film under another address, and the same entry on it
+      if (image && t.image === image && [...entries].some((n) => t.entries.has(n))) return true;
       // the same image or record under another address of the archive's: the number of its page is there
       if (page && t.texts.some((x) => ` ${x} `.includes(` ${page} `))) return true;
       const xref = t.key.replace(/^x:/, "").toLocaleLowerCase();

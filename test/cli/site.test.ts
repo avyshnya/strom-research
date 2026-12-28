@@ -329,6 +329,14 @@ test("the same document under another address is there already; the site's own s
     const theirs = ["0 @S1@ SOUR", "1 TITL ДАПО р-1111 оп.2 — протоколи виборів, 1921", "0 @S2@ SOUR", "1 TITL Записи актів про смерть, 1947 — ДАПО ф. Р-2222, оп. 3, спр. 9", "0 @S3@ SOUR", "1 TITL Записи — ДАЧО ф. Р-2222, оп. 3, спр. 9"];
     await compare(w, "a.ged", file("2 JAN 2026", { more: ["1 OCCU weaver", "2 SOUR @S1@", "3 PAGE спр.7, image 555304, №25 — https://archive.example/file-viewer/9974"] }, theirs));
     assert.deepEqual(stage(w, post), ["confirmed", ""], "never cited twice");
+    // an image of a film under two addresses: the same entry on it is the same document, another entry is another one
+    const born = async (no: string) => addFact(w, jan, "OCCU", "--value", `father ${no}`, "--status", "probable", "--cite", await add(`Birth №${no}`, "--url", "https://film.example/search/film/120?i=373", "--locator", `1948, №${no}`));
+    const [ten, eleven] = [await born("10"), await born("11")];
+    const cited = ["2 SOUR @S1@", "3 PAGE https://film.example/ark:/1/3:1:ABCD?i=373", "3 DATA", "4 TEXT Запис № 10 від 2 вересня"];
+    await compare(w, "i.ged", file("2 JAN 2026", { more: ["1 OCCU weaver", "2 SOUR @S1@", "3 PAGE спр.7, image 555304", "1 OCCU father 10", ...cited, "1 OCCU father 11", ...cited] }, theirs));
+    assert.deepEqual([stage(w, ten)![0], stage(w, eleven)![0]], ["confirmed", "enter"]);
+    await w.ok(["event", "retract", eleven, "--reason", "tried"]);
+    await compare(w, "j.ged", file("2 JAN 2026", { more: ["1 OCCU weaver", "2 SOUR @S1@", "3 PAGE спр.7, image 555304", "1 OCCU father 10", ...cited] }, theirs));
     await w.ok(["cite", post, act]);
     await w.ok(["cite", post, talk]);
     const todo = (await next(w))!.lines.find((l) => l.key === post)!.todo.join("\n");
