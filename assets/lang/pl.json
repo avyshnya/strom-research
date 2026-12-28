@@ -5608,7 +5608,7 @@
   "ui.archives.all.now.ask": "zawsze pytać",
   "ui.archives.all.now.manual": "tylko ręcznie",
   "ui.consents.archive.default": "domyślna droga strom, bez decyzji: {way}",
-  "ui.consent.archive.terms": "Odpowiadać samodzielnie za warunki archiwów: żadne archiwum nie będzie zamknięte dla agenta, obrazy pójdą pojedynczo przez przeglądarkę użytkownika?",
+  "ui.consent.archive.terms": "Za warunki archiwów odpowiada użytkownik, nie strom: żadne archiwum nie będzie zamknięte dla agenta, obrazy pójdą pojedynczo przez przeglądarkę?",
   "ui.consent.archive.way.auto": "Pobierać skany z archiwów, które ograniczają automatyczne pobieranie, drogą domyślną, bez pytania o każde archiwum?",
   "ui.consent.archive.way.ask": "Pytać o każde archiwum, które ogranicza automatyczne pobieranie (teraz: tylko ręcznie)?",
   "ui.archive.chosen": "✓ {title}: {way}. Zmiana: ustawienia → Archiwa.",

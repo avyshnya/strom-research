@@ -5608,7 +5608,7 @@
   "ui.archives.all.now.ask": "immer fragen",
   "ui.archives.all.now.manual": "nur von Hand",
   "ui.consents.archive.default": "Standardweg von strom, ohne Entscheidung: {way}",
-  "ui.consent.archive.terms": "Für die Nutzungsbedingungen der Archive selbst einstehen: Kein Archiv ist dem Agenten verschlossen, die Bilder kommen einzeln über Ihren Browser?",
+  "ui.consent.archive.terms": "Für die Nutzungsbedingungen der Archive steht der Benutzer ein, nicht strom: Kein Archiv ist dem Agenten verschlossen, die Bilder kommen einzeln über den Browser?",
   "ui.consent.archive.way.auto": "Bilder aus Archiven, die automatisches Herunterladen einschränken, auf dem Standardweg holen, ohne Frage zu jedem Archiv?",
   "ui.consent.archive.way.ask": "Zu jedem Archiv fragen, das automatisches Herunterladen einschränkt (jetzt: nur von Hand)?",
   "ui.archive.chosen": "✓ {title}: {way}. Ändern: Einstellungen → Archive.",

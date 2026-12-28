@@ -1450,6 +1450,7 @@ const FALLBACKS: Record<string, (s: Context["settings"], tree: TreeConfig | unde
   updates: () => "check",
   "archive.pace": () => "auto",
   "archive.way": () => "auto",
+  "archive.terms": () => "keep",
   "browser.pace": () => "auto",
   "read.app": () => "auto",
   "live.idleMinutes": () => DEFAULT_LIVE_IDLE_MINUTES,

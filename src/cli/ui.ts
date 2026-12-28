@@ -5068,7 +5068,7 @@ export const UI = {
   "ui.archives.all.now.ask": "always ask",
   "ui.archives.all.now.manual": "by hand only",
   "ui.consents.archive.default": "strom's default way, no decision: {way}",
-  "ui.consent.archive.terms": "Answer yourself for what the archives' terms say: no archive is closed to the agent, its images go one at a time through your browser?",
+  "ui.consent.archive.terms": "The archives' terms are the user's to answer for, not strom's: no archive is closed to the agent, its images go one at a time through the browser?",
   "ui.consent.archive.way.auto": "Get the images of archives that restrict automated downloading by the default way, with no question for each archive?",
   "ui.consent.archive.way.ask": "Ask for each archive that restricts automated downloading (now: by hand only)?",
   "ui.archive.chosen": "\u2713 {title}: {way}. To change: settings \u2192 Archives.",
