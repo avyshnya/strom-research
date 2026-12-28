@@ -668,6 +668,17 @@ function reasoningWords(lang: string, text: string | undefined): string {
   return m ? ui(lang, "ui.conflict.proposal.settled", { ref: m[1]! }) : (text ?? "");
 }
 
+/**
+ * What the user said in the conversation, as an agent enters it (conflict resolve --said): a date and their words in
+ * quotes, or refused — a decision is never the user's on an agent's bare word that it is.
+ */
+function userWords(text: string): string {
+  const said = text.trim();
+  if (!/\d{4}/u.test(said) || !/["“„«][^"“”„«»]*[\p{L}\p{N}][^"“”„«»]*["”“»]/u.test(said))
+    throw new UsageError("--said is the date and the user's own words in quotes", { hint: `--said '2026-01-31: "keep the record"'`, code: "conflict.said" });
+  return said;
+}
+
 function decisionNote(lang: string, text: string): string {
   const earlier = /^earlier decided(?: by the (user|agent))?(?: \(the (user's|research's) value\))?: (.*?) — (.*)$/su.exec(text);
   if (earlier) {
@@ -746,19 +757,23 @@ register(
       "(in the Strom app, or at a terminal) stands: an agent decides it again only on a source the decision did not weigh " +
       "(--source S…) and with --reason; a side once taken is not taken again — change the facts with the fact commands — " +
       "except whether a person stays in the tree (PERSON): the other side, with --reason, puts them back or takes them away. " +
-      "An open conflict of the user's edit: an agent only once the user left it so (strom conflict leave).",
+      "An open conflict of the user's edit: an agent only once the user left it so (strom conflict leave), or with the\n" +
+      "user's own words of this conversation: --said '<date>: \"<their words>\"' — the decision is then the user's, their\n" +
+      "words kept with its reasoning. Never words they did not write, nor words about something else.",
     args: [{ name: "conflict", description: "conflict ID (X0001)", required: true }],
     options: [
       { name: "resolution", type: "string", value: "<text>", description: "the conclusion (with --take: the value taken, by default)" },
       { name: "reasoning", type: "string", value: "<text>", description: "why — which evidence outweighs which" },
       { name: "take", type: "string", value: "<user|research>", description: "a conflict of the user's edit in the Strom app: whose value the fact keeps — the user's is written into it" },
       { name: "source", type: "string", multiple: true, value: "<S…>", description: "deciding again what the user decided: the new source it rests on (one none of its claims names)" },
+      { name: "said", type: "string", value: "<text>", description: "an agent entering what the user decided in the conversation: the date and their own words in quotes" },
       { name: "from-app", type: "boolean", description: "the side picked in the Strom app's link" },
     ],
     run(ctx, { args, opts }) {
       const tree = ctx.tree();
       const id = normId(args[0]!, "conflict");
       const c0 = requireRecord<Conflict>(tree, id, "conflict");
+      const words = opts.said === undefined ? undefined : userWords(String(opts.said));
       const take = opts.take === undefined ? undefined : String(opts.take).toLowerCase();
       if (take !== undefined && take !== "user" && take !== "research") throw new UsageError(`--take is user or research, not "${opts.take}"`, { code: "conflict.take", params: { take: String(opts.take) } });
       // a conflict of the user's edit in the Strom app: a fact's, a child's parents, a name's or a sex's
@@ -783,9 +798,11 @@ register(
       if (!resolution) throw new UsageError("--resolution is required", { ...(ofEdit ? { hint: `or take a side: strom conflict resolve ${id} --take user|research` } : {}), code: "conflict.needs-resolution", params: { id } });
       const reason = typeof opts.reason === "string" && opts.reason.trim() ? opts.reason.trim() : undefined;
       const sources = listOpt(opts.source).map((s) => requireRecord(tree, s, "source").id);
-      // who decides: the user (in the Strom app through the bridge, or at a terminal), else an agent
-      const by: "user" | "agent" = tree.actor === "user" ? "user" : "agent";
-      const inApp = ctx.env.STROM_FOR_APP === "1" || (by === "user" && opts["from-app"] === true);
+      // who decides: the user (in the Strom app through the bridge, at a terminal, or in the conversation — an agent
+      // enters it with their words), else an agent
+      const by: "user" | "agent" = tree.actor === "user" || words ? "user" : "agent";
+      const inApp = ctx.env.STROM_FOR_APP === "1" || (tree.actor === "user" && opts["from-app"] === true);
+      const reasoning = words ? `${words} — ${opts.reasoning}` : String(opts.reasoning);
       // decided on a device of the home network (the gateway names it): which, kept with the decision (spec 174 U3)
       const via = inApp && viaTaken(ctx.env) ? viaDevice(ctx.env) : undefined;
       let did: string | undefined;
@@ -797,13 +814,13 @@ register(
         // the agent (found: nothing kept an agent from closing it)
         if (now.state === "open" && by === "agent" && isEditConflict(now) && !now.leftToAgent && now.proposal)
           throw new UsageError(`${id} is a proposal to change ${proposalKind(tree, now) === "user" ? "the user's value" : "a value of an imported family tree"}: the user decides it (the app, or strom → What waits) — an agent only when the user leaves it to the agent`, {
-            hint: `tell the user: ${id} waits for their decision`,
+            hint: `tell the user: ${id} waits for their decision — once they said it in the conversation: --said '<date>: "<their words>"'`,
             code: "conflict.users",
             params: { id },
           });
         if (now.state === "open" && by === "agent" && isEditConflict(now) && !now.leftToAgent)
           throw new UsageError(`${id} is a conflict of the user's own edit in the Strom app: the user decides it (the app, or strom → What waits) — an agent only when the user leaves it to the agent`, {
-            hint: `tell the user: ${id} waits for their decision`,
+            hint: `tell the user: ${id} waits for their decision — once they said it in the conversation: --said '<date>: "<their words>"'`,
             code: "conflict.users",
             params: { id },
           });
@@ -811,7 +828,7 @@ register(
           againAllowed(tree, now, { reason, sources, by, side });
           again = now;
         }
-        if (side) did = takeSide(tree, now, side, String(opts.reasoning));
+        if (side) did = takeSide(tree, now, side, reasoning);
         const earlier = again ? [makeNote(tree, truncate(earlierDecision(again), 480))] : [];
         const newer = again && sources.length ? [makeNote(tree, truncate(`decided again on ${sources.join(", ")}: ${reason}`, 480))] : [];
         return update<Conflict>(
@@ -821,13 +838,13 @@ register(
           (c) => {
             // decided (again): a mark of review of a source deleted goes (spec 117 K1.7)
             const { taken: _t, decidedIn: _i, decidedVia: _v, review: _r, ...rest } = c;
-            return { ...rest, state: "resolved", resolution, reasoning: String(opts.reasoning), decidedBy: by, ...(inApp ? { decidedIn: "app" as const } : {}), ...(inApp && via ? { decidedVia: via } : {}), decidedAt: new Date().toISOString(), ...(side ? { taken: side } : {}), notes: [...c.notes, ...earlier, ...newer] };
+            return { ...rest, state: "resolved", resolution, reasoning, decidedBy: by, ...(inApp ? { decidedIn: "app" as const } : {}), ...(inApp && via ? { decidedVia: via } : {}), decidedAt: new Date().toISOString(), ...(side ? { taken: side } : {}), notes: [...c.notes, ...earlier, ...newer] };
           },
           {
             op: "conflict.resolve",
             // the reasoning of this decision in its operation: the history says each decision with its own, never the
             // last one's (found: four decisions of a person's place in the tree, each with the fourth's reasoning)
-            summary: `${id} ${again ? "decided again" : "resolved"}${side ? ` — the ${side === "user" ? "user's edit" : "research's"} taken` : ""}${inApp ? " in the Strom app" : ""}; why: ${truncate(String(opts.reasoning), 300)}`,
+            summary: `${id} ${again ? "decided again" : "resolved"}${side ? ` — the ${side === "user" ? "user's edit" : "research's"} taken` : ""}${inApp ? " in the Strom app" : ""}; why: ${truncate(reasoning, 300)}`,
             ...(reason ? { reason } : {}),
           },
         );

@@ -337,3 +337,39 @@ test("an open conflict of the user's edit is the user's: an agent refused until 
     w.cleanup();
   }
 });
+
+test("the user decided it in the conversation: an agent enters it with the date and their words, and it is the user's decision; without them refused", opts, async () => {
+  const { w, sent } = await world();
+  try {
+    await w.ok(["sync", sent, "--apply"]);
+    const agent = { env: { AI_AGENT: "1" } };
+    // no quoted words, no date, nothing in the quotes: refused, nothing written
+    for (const said of ["yes", "", '"keep the app\'s"', "28.12.2026: the user agreed", '28.12.2026: " "']) {
+      const r = await w.run(["conflict", "resolve", "X2", "--take", "user", "--reasoning", "family bible", "--said", said, "--json"], agent);
+      assert.notEqual(r.code, 0, said);
+      assert.equal((await conflict(w, "X2")).state, "open", said);
+    }
+    assert.match((await w.run(["conflict", "resolve", "X2", "--take", "user", "--reasoning", "family bible", "--json"], agent)).out, /conflict\.users/);
+    // their words: the side taken is written, the decision the user's, the words kept with it
+    await w.ok(["conflict", "resolve", "X2", "--take", "user", "--reasoning", "family bible", "--said", "28.12.2026: «keep the app's»"], agent);
+    const x = await conflict(w, "X2");
+    assert.deepEqual([x.state, x.taken, x.decidedBy, x.decidedIn, x.reasoning], ["resolved", "user", "user", undefined, "28.12.2026: «keep the app's» — family bible"]);
+    assert.deepEqual((await facts(w, "P1", "CHR")).map((e) => [e.date, e.status]), [["4 MAR 1885", "possible"]]);
+    // --from-app beside the words does not make it a decision of the app
+    await w.ok(["conflict", "resolve", "X3", "--take", "research", "--reasoning", "register", "--said", '28.12.2026: "the register"', "--from-app"], agent);
+    assert.equal((await conflict(w, "X3")).decidedIn, undefined);
+    // it stands against an agent; the user's next words change it, with a reason
+    const over = await w.run(["conflict", "resolve", "X2", "--resolution", "3 MAR 1885", "--reasoning", "register", "--reason", "again", "--json"], agent);
+    assert.equal(JSON.parse(over.out).code, "conflict.user-decided");
+    await w.ok(["conflict", "resolve", "X2", "--resolution", "3 MAR 1885", "--reasoning", "register", "--reason", "the user changed it", "--said", '29.12.2026: "the register after all"'], agent);
+    assert.equal((await conflict(w, "X2")).decidedBy, "user");
+    // --dry-run writes nothing
+    await w.ok(["conflict", "resolve", "X4", "--take", "research", "--reasoning", "register", "--said", '28.12.2026: "the register"', "--dry-run"], agent);
+    assert.equal((await conflict(w, "X4")).state, "open");
+    // leaving it to the agent stays the user's alone
+    assert.notEqual((await w.run(["conflict", "leave", "X5"], agent)).code, 0);
+    assert.match((await w.ok(["check"])).out, /^ok/);
+  } finally {
+    w.cleanup();
+  }
+});
