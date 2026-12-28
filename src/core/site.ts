@@ -201,6 +201,8 @@ function writeSite(tree: Tree, next: SiteFile, op: { op: string; targets: string
 /** How a thing of the research stands on the site by its mark. */
 export function siteLine(item: SiteItem, m: SiteMark | undefined): SiteStand | undefined {
   if (item.gone) return m ? { ...item, state: "gone", there: m.said, ...(m.entered ? { entered: m.entered } : {}) } : undefined;
+  // (one person alone is no family there: nothing to enter)
+  if (!m && item.kind === "FAMILY" && !item.said.includes(", ")) return undefined;
   if (!m) return { ...item, state: "new", ...(item.cites.length ? { add: item.cites } : {}) };
   const add = item.cites.filter((c) => !m.cites?.includes(c));
   const rest = { ...(m.entered ? { entered: m.entered } : {}), ...(add.length ? { add } : {}) };
@@ -587,7 +589,21 @@ export interface SiteCite {
   quay: 1 | 2 | 3;
 }
 
-export function siteCite(tree: Tree, id: string): SiteCite {
+/** So much of a record's words goes to the site: from its beginning, or around where it first says one of these names. */
+const QUOTED = 600;
+function quoted(said: string, about: readonly string[]): string {
+  if (said.length <= QUOTED) return said;
+  const low = said.toLocaleLowerCase();
+  // (a name by its beginning: a record has it in another case, another ending)
+  const hits = about.map((n) => n.trim().toLocaleLowerCase()).filter((n) => n.length > 3).map((n) => low.indexOf(n.slice(0, Math.max(4, n.length - 3)))).filter((i) => i >= 0);
+  const at = hits.length ? Math.max(0, Math.min(...hits) - QUOTED / 4) : 0;
+  const from = at ? said.indexOf(" ", at) + 1 : 0;
+  const part = said.slice(from, from + QUOTED);
+  return `${from ? "… " : ""}${from + QUOTED < said.length ? `${part.replace(/\s\S*$/u, "")} …` : part}`;
+}
+
+/** `about`: the names of whom it is cited for — a long record is quoted where it speaks of them. */
+export function siteCite(tree: Tree, id: string, about: readonly string[] = []): SiteCite {
   const s = tree.get<Source>(id)!;
   const set = s.recordset ? tree.get<RecordSet>(s.recordset) : undefined;
   // (a conversation kept in a program: its title says who told it and when, the rest is of the research alone)
@@ -614,7 +630,7 @@ export function siteCite(tree: Tree, id: string): SiteCite {
     // no book of it here, its file known: that file, one source of the site for all that is cited from it
     of: set ? [book ?? set.title.split(" · ")[0]!.trim(), out ?? set.years].filter(Boolean).join(", ") : mark?.file && mark.archive ? `${mark.archive} ф. ${mark.fond.split("/")[0]!.toLocaleUpperCase()}, оп. ${mark.fond.split("/")[1]}, спр. ${mark.file}` : [title, s.author].filter(Boolean).join(", "),
     page: [call, talk ? "" : forSite(s.locator), s.url].filter(Boolean).join(", "),
-    text: said ? `${title}: «${said.length > 600 ? `${said.slice(0, 600).replace(/\s\S*$/u, "")} …` : said}»` : title,
+    text: said ? `${title}: «${quoted(said, about)}»` : title,
     quay: told ? 1 : s.information === "primary" && s.form === "original" ? 3 : 2,
   };
 }

@@ -384,3 +384,28 @@ test("a name goes there without the patronymic; the same name with and without i
     w.cleanup();
   }
 });
+
+test("a residence entered there as an event of its own comes back as the residence; one person alone is no family to enter; a long record is quoted where it speaks of them", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    await compare(w, "a.ged", file("2 JAN 2026"));
+    const long = `${"Kdo přišel a co řekl. ".repeat(60)}Jan Lhoták, tkadlec, bydlí v Lhotě č. 7. ${"A dále nic. ".repeat(60)}`;
+    const s = (await w.ok(["source", "add", "List of houses", "--kind", "census", "--information", "primary", "--transcript", long, "--json"])).json.source.id;
+    const home = await addFact(w, jan, "RESI", "--date", "1877", "--place", "Lhota", "--status", "probable", "--cite", s);
+    const todo = (await next(w))!.lines.find((l) => l.key === home)!.todo.join("\n");
+    assert.match(todo, /no such kind on the site's list: an own one, named exactly «Місце проживання»/);
+    assert.match(todo, /text: List of houses: «… .*Jan Lhoták, tkadlec, bydlí v Lhotě.* …»/);
+    await w.ok(["site", "entered", home]);
+    const there = file("3 JAN 2026", { more: ["1 EVEN", "2 TYPE Місце проживання", "2 DATE 1877", "2 PLAC Lhota", "2 SOUR @S1@"] }, ["0 @S1@ SOUR", "1 TITL List of houses"]);
+    await compare(w, "b.ged", there, "--fresh");
+    assert.deepEqual(stage(w, home), ["confirmed", ""]);
+    const sync = await w.ok(["sync", write(w, "c.ged", there), "--force", "--json"]);
+    assert.deepEqual(sync.json.changes.filter((c: { kind: string }) => c.kind.startsWith("fact.")), [], "no second one of it");
+    // a family of one, with nobody else in it
+    const karel = (await w.ok(["person", "add", "Karel /Lhoták/", "--sex", "M", "--json"])).json.person.id;
+    const fam = (await w.ok(["family", "add", "--partner", karel, "--json"])).json.family.id;
+    assert.equal(stage(w, fam), undefined);
+  } finally {
+    w.cleanup();
+  }
+});

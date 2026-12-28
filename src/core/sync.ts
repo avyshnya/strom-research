@@ -51,7 +51,7 @@ import { eventMarksOf, gedcomRole, participantRole, roleWord } from "./roles.ts"
 import { LABELS, labels, type LabelKey } from "../gedcom/labels.ts";
 import { eventName, humanDate, humanDay } from "../cli/human.ts";
 import { ui, type UIKey } from "../cli/ui.ts";
-import { APP_WORDS, appNotedLine, heldByApp, isExhumation, kindOfLabel } from "./labelkind.ts";
+import { APP_WORDS, appNotedLine, heldByApp, isExhumation, kindOfLabel, kindOfLine } from "./labelkind.ts";
 import { StromError, UsageError } from "./errors.ts";
 import { jsonPrivacyOf, privacyOf } from "../gedcom/privacy.ts";
 import * as git from "./git.ts";
@@ -728,7 +728,7 @@ function rawFacts(node: GedNode, couple?: { HUSB?: string | undefined; WIFE?: st
   const out: SFact[] = [];
   for (const c of node.children) {
     if (["NAME", "SEX", "REFN", "NOTE", "FAMC", "FAMS", "HUSB", "WIFE", "CHIL", "SOUR", "OBJE", "ASSO", "_STORY"].includes(c.tag)) continue;
-    const kind = eventKind(c.tag);
+    const kind = kindOfLine(c.tag, val(c, "TYPE"));
     if (!kind) continue;
     // a person's residence of nothing but a contact is none: its e-mails the person's (SPerson.emails)
     if (!couple && c.tag === "RESI" && residenceContact(c, note).onlyContact) continue;

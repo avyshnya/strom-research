@@ -7,6 +7,7 @@ import { lines, table, truncate } from "../cli/format.ts";
 import { UsageError } from "../core/errors.ts";
 import type { Family, Person, Source } from "../core/model.ts";
 import { isNew, ownerSaid, readSite, siteCite, siteCompare, siteCount, siteEntered, siteFailed, siteLines, siteNamed, siteNext, siteNumber, type SiteFields, type SiteLine, type SiteStage, type SiteStand, type SiteState } from "../core/site.ts";
+import { HOME_NAME } from "../core/labelkind.ts";
 import type { Tree } from "../core/tree.ts";
 
 const SAID: Record<SiteState, string> = { there: "there", new: "to enter", changed: "to change", sources: "to add the source", gone: "to take off" };
@@ -40,6 +41,15 @@ const membersSaid = (tree: Tree, said: string) => said.split(", ").filter(Boolea
 const reliable = (s: Source | undefined) =>
   [s?.kind === "family-memory" ? "somebody's memory" : s?.kind === "family-tree" ? "somebody's family tree" : `${s?.form ?? "unknown"} record`, `${s?.information ?? "unknown"} information`].join(", ");
 
+/** The surnames of a person or a couple, then their given names: where a long record speaks of them. */
+function namesOf(tree: Tree, id: string): string[] {
+  const r = tree.get<Person | Family>(id);
+  const people = r?.type === "family" ? r.partners.map((p) => tree.get<Person>(p)) : [r];
+  const names = people.flatMap((p) => p?.names ?? []);
+  const surnames = names.map((n) => n.surname).filter(Boolean);
+  return surnames.length ? surnames : names.map((n) => n.given.split(" ")[0]!);
+}
+
 /** What to do at the site for one thing, field by field. */
 function toDo(tree: Tree, l: SiteLine): string[] {
   const head = `  ${l.key}  ${l.kind}${l.status ? ` (${l.status})` : ""}`;
@@ -56,11 +66,12 @@ function toDo(tree: Tree, l: SiteLine): string[] {
       if ((l.fields[k] ?? "") !== (l.has[k] ?? "")) out.push(`    ${FIELD[k]}: ${l.has[k] || "(empty)"} → ${l.fields[k] || "(empty)"}`);
   } else if (l.state === "changed") out.push(`${head}  change`, `    ${l.there || "(empty)"} → ${l.said}`);
   else if (l.state === "sources") out.push(`${head}  there: ${l.said || "(nothing more)"} — add only the source`);
-  else if (l.fields) out.push(`${head}  new`, ...(Object.keys(FIELD) as (keyof SiteFields)[]).filter((k) => l.fields![k]).map((k) => `    ${FIELD[k]}: ${l.fields![k]}`));
+  else if (l.fields) out.push(`${head}  new`, ...(l.kind === "RESI" ? [`    no such kind on the site's list: an own one, named exactly «${HOME_NAME}»`] : []), ...(Object.keys(FIELD) as (keyof SiteFields)[]).filter((k) => l.fields![k]).map((k) => `    ${FIELD[k]}: ${l.fields![k]}`));
   else out.push(`${head}  new`, `    ${l.said}`);
   if (l.state === "changed") out.push(...why);
+  const names = namesOf(tree, l.owner);
   for (const id of l.add ?? []) {
-    const c = siteCite(tree, id);
+    const c = siteCite(tree, id, names);
     out.push(
       `    source ${id}, field by field:`,
       c.source ? `      source: choose “${c.source}”` : `      source: choose the one on the site's list for this, else make it: ${c.of}`,

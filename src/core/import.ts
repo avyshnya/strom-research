@@ -12,7 +12,7 @@ import { foldText } from "./text.ts";
 import { addressText, appResidenceContact, joinEmails, personContact, realAddress, residenceContact, type AppResidence } from "./contact.ts";
 import { eventMarksOf, gedcomRole, participantRole, roleAtMark, roleWord, shareMark, type EventMarks } from "./roles.ts";
 import { labels } from "../gedcom/labels.ts";
-import { exhumationLabel } from "./labelkind.ts";
+import { exhumationLabel, kindOfLine } from "./labelkind.ts";
 import { phrase, type PhraseKey } from "./phrases.ts";
 import { validateRecord } from "./validate.ts";
 import { dateYears, normalizeDate } from "./gdate.ts";
@@ -453,7 +453,7 @@ export function importGedcom(tree: Tree, text: string, opts: { input: string; na
         if (own.emails.length) contactOf.set(xref, joinEmails(contactOf.get(xref), own.emails));
       }
       for (const c of node.children) {
-        const kind = eventKind(c.tag);
+        const kind = kindOfLine(c.tag, val(c, "TYPE"));
         if (!kind || ["NAME", "SEX"].includes(c.tag)) continue;
         if (forFamily !== FAMILY_EVENT_KINDS.has(kind) && kind !== "EVEN" && kind !== "RESI" && kind !== "CENS") continue;
         // a residence of nothing but a contact is none: its e-mails the person's contact; a residence's EMAIL the

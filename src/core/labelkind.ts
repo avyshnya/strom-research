@@ -1,6 +1,6 @@
 // The kind of fact an event of its own (EVEN + TYPE) names by its label: "Census", "Sčítání lidu", "Volkszählung" …
 
-import { EVENT_KINDS } from "./model.ts";
+import { EVENT_KINDS, eventKind } from "./model.ts";
 import { foldText } from "./text.ts";
 import { LABELS, labels, type LabelKey } from "../gedcom/labels.ts";
 import { UI, ui, type UIKey } from "../cli/ui.ts";
@@ -8,6 +8,15 @@ import { UI, ui, type UIKey } from "../cli/ui.ts";
 const fold = (s: string | undefined) => (s ? foldText(s).replace(/\s+/g, " ").trim() : "");
 /** Christening and baptism are one fact here, as in the import. */
 const kindOf = (k: string) => (k === "CHR" ? "BAPM" : k);
+
+/**
+ * A web site's list of kinds may have no residence (MyHeritage): entered there by hand it is an event of its own of this
+ * name, and comes back in the site's file as `1 EVEN` + `2 TYPE <name>`.
+ */
+export const HOME_NAME = "Місце проживання";
+
+/** The kind of a line of a GEDCOM file, by its tag — or by the name of a residence that had to be entered as an own event. */
+export const kindOfLine = (tag: string, type: string | undefined): string | undefined => (tag === "EVEN" && fold(type) === fold(HOME_NAME) ? "RESI" : eventKind(tag));
 
 /** The words a fact's label may name a kind of fact by (EVEN + TYPE): its tag, its name, the app's and strom's words for it. */
 let labelKinds: Map<string, string> | undefined;
@@ -27,6 +36,7 @@ export function kindOfLabel(label: string | undefined): string | undefined {
         if (kind in LABELS.en) set(labels(lang)(kind as LabelKey), kind);
       }
     }
+    set(HOME_NAME, "RESI");
     labelKinds = m;
   }
   return label ? labelKinds.get(fold(label)) : undefined;
