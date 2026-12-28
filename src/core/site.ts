@@ -20,11 +20,14 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { UsageError } from "./errors.ts";
+import { foldText } from "./text.ts";
 import { idOrder } from "./idorder.ts";
 import { readJsonIfExists, stringifyCanonical } from "./json.ts";
 import type { Citation, Conflict, Event, Family, Hypothesis, Name, Person, Source } from "./model.ts";
 import { nameEid } from "./namestatus.ts";
+import { joinIds } from "./originalids.ts";
 import { displayName, familiesAsPartner, primaryName } from "./people.ts";
+import { update } from "./records.ts";
 import { citedWords, kindOf, ONE, siteSnapshot, treeFileText, type SCite, type SFact, type Snapshot, type SPerson } from "./sync.ts";
 import type { Tree } from "./tree.ts";
 
@@ -56,8 +59,6 @@ export interface SiteFile {
   file?: { at: string; day?: string };
   /** What could not be entered, or was said to be and was not in a later file. */
   tries?: Record<string, SiteTries>;
-  /** The site's own number of a person entered there by hand (their record has none): found once, then never by name. */
-  ids?: Record<string, string>;
 }
 
 /** new: not there; changed: another value there; sources: a source of it is not there; gone: taken back here, still there. */
@@ -77,6 +78,8 @@ export interface SiteItem {
   gone?: true;
   /** A fact by its fields. */
   fields?: SiteFields;
+  /** Why the research took it back or changed what the import said: the day, the reason, the sources. */
+  because?: string;
 }
 
 /** Where a thing is on its way to the site: to enter, entered (said), confirmed (a file of the site); none: not to enter. */
@@ -121,8 +124,18 @@ const PATRONYMIC = /(?<=\S)\s+\p{Lu}[\p{Ll}'’ʼ]*(?:ович|[еєйо]вич|
 /** A name as the site's own fields have it: the given name alone — whose child they are says the rest. */
 const siteName = (n: Pick<Name, "given" | "surname">) => nameSaid({ given: n.given.trim().replace(PATRONYMIC, ""), surname: n.surname });
 
+/** Why a fact is not as the import had it: nothing the research rejected is without its reason. */
+function becauseOf(tree: Tree, e: Event): string | undefined {
+  if (e.retracted) return `rejected ${e.retracted.at.slice(0, 10)}: ${e.retracted.reason}`;
+  if (!e.was) return undefined;
+  const by = (e.was.because ?? []).map((id) => `${id} ${tree.get<Source>(id)?.title ?? ""}`.trim());
+  return `changed ${e.was.at.slice(0, 10)}${by.length ? ` by ${by.join("; ")}` : ""}`;
+}
+
 function factItem(tree: Tree, owner: string, e: Event): SiteItem {
+  const because = becauseOf(tree, e);
   return {
+    ...(because ? { because } : {}),
     fields: fieldsOf(e),
     key: e.id, owner, kind: e.kind, said: saidOf(e), cites: sourcesOf(tree, e.citations),
     mark: short([e.kind, e.date ?? "", e.place ?? "", e.house ?? "", e.value ?? "", e.label ?? ""]),
@@ -176,7 +189,7 @@ export function siteItems(tree: Tree, r: Person | Family): SiteItem[] {
 
 export function readSite(tree: Tree): SiteFile {
   const f = readJsonIfExists<Partial<SiteFile>>(path.join(tree.root, ...SITE_FILE.split("/")));
-  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.tries ? { tries: f.tries } : {}), ...(f?.ids ? { ids: f.ids } : {}) };
+  return { marks: f?.marks && typeof f.marks === "object" ? f.marks : {}, ...(f?.file ? { file: f.file } : {}), ...(f?.tries ? { tries: f.tries } : {}) };
 }
 
 function writeSite(tree: Tree, next: SiteFile, op: { op: string; targets: string[]; summary: string }): void {
@@ -339,6 +352,9 @@ export function siteEntered(tree: Tree, refs: readonly string[]): { entered: Sit
     // a whole person: what was to be entered of them; a thing that was not, only by its own number
     const own = new Set(refs.map((x) => x.trim()));
     const lines = siteNamed(tree, refs).filter((l) => l.stage !== "none" || own.has(l.key));
+    const unknown = siteImport(tree) ? lines.filter((l) => l.state === "new" && l.key === nameEid(tree.get<Person | Family>(l.owner) as Person)).map((l) => tree.get<Person>(l.owner)!).filter(isNew) : [];
+    if (unknown.length)
+      throw new UsageError(`${unknown.map((p) => ownerSaid(tree, p.id)).join(", ")}: new on the site — first the number it gave them`, { code: "site.number", params: { said: unknown[0]!.id }, hint: `strom site number ${unknown[0]!.id} <the address of their page there>` });
     const at = new Date().toISOString();
     const [entered, removed, same]: [SiteLine[], SiteLine[], SiteLine[]] = [[], [], []];
     for (const l of lines) {
@@ -373,10 +389,43 @@ export function siteFailed(tree: Tree, refs: readonly string[], why: string): Si
   });
 }
 
+/** The import the research has the site's tree from: whose numbers the site's are. */
+function siteImport(tree: Tree, program?: string): Source | undefined {
+  const of = program && foldText(program);
+  return tree.list<Source>("source").filter((s) => live(s) && !!s.imported?.program && (of ? foldText(s.imported.program) === of : tree.list<Person>("person").some((p) => p.originalIds?.some((o) => o.source === s.id)))).sort((a, b) => idOrder(a.id, b.id))[0];
+}
+
+/** Of the research alone: the site never gave them a number, there is nobody there to compare them with. */
+export const isNew = (p: Person): boolean => !(p.originalIds ?? []).length;
+
+/** The number written on a record when the person was entered, until a file of the site gives the rest of their IDs. */
+const givenNumber = (p: Person) =>
+  (p.originalIds ?? []).filter((o) => o.xid && !o.ids?.some((l) => l.tag.toUpperCase() === "_UID")).flatMap((o) => o.ids ?? []).map((l) => /^MH:I(\d{1,6})$/u.exec(l.value)?.[1]).find(Boolean);
+
+/** Somebody new was entered on the site: the number it gave them, onto their record (I501245, or the address of their page). */
+export function siteNumber(tree: Tree, id: string, said: string): { person: string; number: string } {
+  return tree.withTreeLock(() => {
+    const p = tree.get<Person>(id.trim());
+    if (!p || p.type !== "person" || !live(p)) throw new UsageError(`${id} is no person (P…) of the research`, { code: "site.none", params: { id } });
+    const t = said.trim();
+    const own = /^(?:MH:)?I(\d{1,6})$/u.exec(t)?.[1] ?? /(?:^|-)4(\d{6})(?:$|[/?#])/u.exec(t)?.[1]?.replace(/^0+(?=\d)/u, "");
+    if (!own) throw new UsageError(`"${t}" is no number of a person on the site`, { code: "site.number", params: { said: t }, hint: "the address of their page (…-4501245) or the number of the site's file (I501245)" });
+    const line = { tag: "RIN", value: `MH:I${own}` };
+    const has = (x: Person) => !!x.originalIds?.some((o) => o.ids?.some((l) => l.value === line.value));
+    if (has(p)) return { person: p.id, number: `I${own}` };
+    const other = tree.list<Person>("person").find((x) => x.id !== p.id && live(x) && has(x));
+    if (other) throw new UsageError(`I${own} is ${ownerSaid(tree, other.id)} already`, { code: "site.number", params: { said: t }, hint: "look at the page again: is it the one just entered?" });
+    if (!isNew(p)) throw new UsageError(`${ownerSaid(tree, p.id)} has a number of the site already: ${numbersOf(p).join(", ")}`, { code: "site.number", params: { said: t } });
+    const site = siteImport(tree);
+    if (!site) throw new UsageError("the research has no file of the site taken in: there is nothing its numbers are of", { code: "site.number", params: { said: t } });
+    update<Person>(tree, p.id, "person", (x) => ({ ...x, originalIds: joinIds(x.originalIds, [{ source: site.id, ids: [line], xid: true }]).list }), { op: "person.edit", summary: `${p.id} number of the web site: I${own}` });
+    return { person: p.id, number: `I${own}` };
+  });
+}
+
 /** The site's numbers of a person: of the file, and of their page (MyHeritage: 4 and the six digits of the file's). */
-function numbersOf(p: Person, own?: string): string[] {
+function numbersOf(p: Person): string[] {
   const page = (n: string) => `profile 4${n.padStart(6, "0")}`;
-  if (own) return [/^I\d{1,6}$/u.test(own) ? page(own.slice(1)) : own];
   return [...new Set((p.originalIds ?? []).flatMap((o) => {
     const own = o.ids?.map((i) => /^MH:I(\d{1,6})$/u.exec(i.value)?.[1]).find(Boolean);
     return own ? [page(own)] : o.xref ? [o.xref] : [];
@@ -388,6 +437,8 @@ export interface SiteNext {
   owner: string;
   /** The site's own numbers of the person. */
   ids: string[];
+  /** Of the research alone: no number of the site, nobody there to compare with. */
+  new?: true;
   /** Not on the site yet: entered as a relative of these. */
   add?: { as: "child" | "partner"; of: string[] }[];
   lines: SiteLine[];
@@ -401,7 +452,7 @@ export interface SiteNext {
  * what failed once comes after the rest.
  */
 export function siteNext(tree: Tree): SiteNext | undefined {
-  const { marks, tries, ids: own } = readSite(tree);
+  const { marks, tries } = readSite(tree);
   const on = (id: string) => {
     const p = tree.get<Person>(id);
     return !!p && isOn(marks, p);
@@ -426,7 +477,8 @@ export function siteNext(tree: Tree): SiteNext | undefined {
   const lines = todo.get(id)!;
   return {
     owner: id,
-    ids: r.type === "person" ? numbersOf(r, own?.[r.id]) : [],
+    ids: r.type === "person" ? numbersOf(r) : [],
+    ...(r.type === "person" && isNew(r) ? { new: true as const } : {}),
     ...(r.type === "person" && !on(id) ? { add: relatives(id) } : {}),
     lines,
     left: { things: [...todo.values()].flat().length - lines.length, owners: todo.size - 1 },
@@ -468,6 +520,9 @@ function saysAll(e: Event, f: SFact): boolean {
 const near = (e: Event, f: SFact) =>
   kindOf(e.kind) === kindOf(f.kind) && (ONE.has(kindOf(e.kind)) || (!!e.date && e.date === f.date && (e.kind !== "EVEN" || sameWords(e.label, f.label))) || (!!words(e.value) && sameWords(e.value, f.value)));
 
+/** The fact as the import had it, before the research changed it. */
+const before = (e: Event): Event => (e.was ? { ...e, ...Object.fromEntries((e.was.parts ?? []).map((k) => [k, e.was![k]])) } : e);
+
 /** Facts of the research with those of the file that are the same (exact), or the same one said otherwise. */
 function pairFacts(events: readonly Event[], facts: readonly SFact[]): { same: Map<string, SFact>; other: Map<string, SFact> } {
   const free = new Set(facts);
@@ -489,7 +544,11 @@ function pairFacts(events: readonly Event[], facts: readonly SFact[]): { same: M
   pass(same, stands((e, f) => saysAll(e, f) && sameWords(e.place, f.place) && sameWords(e.value, f.value), true));
   // a fact of the site's file the reading finds nothing in (an address of parts alone), as the import brought it: that one
   pass(same, stands((e, f) => e.origin?.by === "import" && !e.was && kindOf(e.kind) === kindOf(f.kind) && !words(saidOf(f)), false));
+  pass(other, stands((e, f) => !!e.was && saysAll(before(e), f), false));
   pass(other, stands(near, false));
+  // rejected here in whatever words, and nothing of the kind stands in its place: the site still has what was rejected
+  pass(other, stands((e, f) => !!e.was && saysAll(before(e), f), true));
+  pass(other, stands((e, f) => kindOf(e.kind) === kindOf(f.kind) && ONE.has(kindOf(e.kind)) && !events.some((x) => !x.retracted && kindOf(x.kind) === kindOf(e.kind)), true));
   return { same, other };
 }
 
@@ -527,14 +586,20 @@ const dayOf = (iso: string) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** People of the file no ID of theirs tells who they are (entered there by hand): by their name, their birth and a relative. */
-function matchByName(tree: Tree, snap: Snapshot, ids: Record<string, string> = {}): Map<string, string> {
+/**
+ * Who of the research is who of the file: by the IDs the site gave them, else by the number written on their record when
+ * they were entered there (strom site number). `byName`: those the site has under a number nobody wrote down, once, by
+ * their name, their birth and a relative.
+ */
+function whoIsWho(tree: Tree, snap: Snapshot, byName: boolean): Map<string, string> {
   const at = new Map([...snap.persons.keys()].filter((k) => !k.startsWith("x:")).map((k) => [k, k]));
-  for (const [id, own] of Object.entries(ids)) {
-    const p = tree.get<Person>(id);
-    if (p && live(p) && !at.has(id) && snap.persons.has(`x:${own}`)) at.set(id, `x:${own}`);
+  for (const p of tree.list<Person>("person")) {
+    const own = live(p) && !at.has(p.id) ? givenNumber(p) : undefined;
+    if (own && snap.persons.has(`x:I${own}`)) at.set(p.id, `x:I${own}`);
   }
-  const strangers = [...snap.persons.values()].filter((p) => p.key.startsWith("x:"));
+  if (!byName) return at;
+  const known = new Set(at.values());
+  const strangers = [...snap.persons.values()].filter((p) => p.key.startsWith("x:") && !known.has(p.key));
   const left = tree.list<Person>("person").filter((p) => live(p) && !at.has(p.id));
   const kin = (key: string) => new Set(snap.families.filter((f) => f.partners.includes(key) || f.children.includes(key)).flatMap((f) => [...f.partners, ...f.children]).filter((k) => k !== key));
   const ours = (id: string) => new Set(tree.list<Family>("family").filter((f) => live(f) && (f.partners.includes(id) || f.children.some((c) => c.person === id))).flatMap((f) => [...f.partners, ...f.children.map((c) => c.person)]).filter((k) => k !== id));
@@ -562,10 +627,27 @@ function matchByName(tree: Tree, snap: Snapshot, ids: Record<string, string> = {
   return at;
 }
 
+/**
+ * Those the site has under a number of its own get all its IDs of them on their record (as the user's own an import
+ * joined: `xid`), of the import of the same site: from then on they are known by them, here and by strom sync — never
+ * made a second time.
+ */
+function keepNumbers(tree: Tree, snap: Snapshot, at: ReadonlyMap<string, string>): void {
+  const site = siteImport(tree, snap.program);
+  if (!site) return;
+  for (const [id, key] of at) {
+    const lines = key.startsWith("x:") ? (snap.persons.get(key)?.ids ?? []).filter((b) => !b.xid).flatMap((b) => b.ids) : [];
+    if (!lines.length) continue;
+    const entry = { source: site.id, ids: lines, xid: true as const };
+    if (!joinIds(tree.get<Person>(id)?.originalIds, [entry]).changed) continue;
+    update<Person>(tree, id, "person", (p) => ({ ...p, originalIds: joinIds(p.originalIds, [entry]).list }), { op: "person.edit", summary: `${id} IDs of the web site: ${key.slice(2)}` });
+  }
+}
+
 export interface SiteCompared {
   day?: string;
   /** The people of the file, those of them the research has, those of the research the file has not. */
-  people: { file: number; found: number; absent: number };
+  people: { file: number; found: number; absent: number; new: number };
   /** People the site has and the research has not: to be added to the research first. */
   strangers: { id: string; name: string }[];
   /** The things the file has as the research, with every source. */
@@ -580,12 +662,12 @@ export interface SiteCompared {
  * said with the site's own words. A mark somebody's word made and a later file does not bear out goes (`fresh`: the file
  * was made after the last entering, whatever the day). What the site has and the research has not is strom sync's.
  */
-export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } = {}): SiteCompared {
+export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean; byName?: boolean } = {}): SiteCompared {
   const snap = siteSnapshot(tree, file);
   const day = fileDay(treeFileText(file).text);
   return tree.withTreeLock(() => {
     const old = readSite(tree);
-    const at = matchByName(tree, snap, old.ids);
+    const at = whoIsWho(tree, snap, !!opts.byName);
     const people = tree.list<Person>("person").filter(live);
     const known = people.filter((p) => at.has(p.id)).length;
     if (known < Math.max(1, snap.persons.size / 2))
@@ -655,13 +737,13 @@ export function siteCompare(tree: Tree, file: string, opts: { fresh?: boolean } 
         decided = false;
       } else tries[key] = { mark: m.mark, n: (tries[key]?.mark === m.mark ? tries[key]!.n : 0) + 1 };
     }
-    const ids = { ...old.ids, ...Object.fromEntries([...at].filter(([, key]) => key.startsWith("x:")).map(([id, key]) => [id, key.slice(2)])) };
+    keepNumbers(tree, snap, at);
     const found = new Set(at.values());
     const strangers = [...snap.persons.values()].filter((x) => x.key.startsWith("x:") && !found.has(x.key)).map((x) => ({ id: x.key.slice(2), name: (x.names[0] ?? "").replace(/\//gu, " ").replace(/\s+/gu, " ").trim() }));
     const confirmed = Object.entries(marks).filter(([key, m]) => !m.entered && siteLine(items.get(key)!, m)?.state === "there").length;
-    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(Object.keys(tries).length ? { tries } : {}), ...(Object.keys(ids).length ? { ids } : {}) };
+    const next: SiteFile = { marks, file: { at: now, ...(day ? { day } : {}) }, ...(Object.keys(tries).length ? { tries } : {}) };
     writeSite(tree, next, { op: "site.compare", targets: [], summary: `the site's file${day ? ` of ${day}` : ""} compared: ${confirmed} things there` });
-    return { ...(day ? { day } : {}), people: { file: snap.persons.size, found: known, absent: people.length - known }, strangers, confirmed, unseen, decided };
+    return { ...(day ? { day } : {}), people: { file: snap.persons.size, found: known, absent: people.length - known, new: people.filter((p) => !at.has(p.id) && isNew(p)).length }, strangers, confirmed, unseen, decided };
   });
 }
 

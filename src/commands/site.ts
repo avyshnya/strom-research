@@ -1,4 +1,4 @@
-// strom site status · next · entered · failed · compare · list — what of the research is on the family tree's web site (MyHeritage …)
+// strom site status · next · number · entered · failed · compare · list — what of the research is on the family tree's web site (MyHeritage …)
 // already and what is to be entered there by hand (core/site.ts).
 
 import fs from "node:fs";
@@ -6,7 +6,7 @@ import { register } from "../cli/registry.ts";
 import { lines, table, truncate } from "../cli/format.ts";
 import { UsageError } from "../core/errors.ts";
 import type { Family, Person, Source } from "../core/model.ts";
-import { ownerSaid, readSite, siteCompare, siteCount, siteEntered, siteFailed, siteLines, siteNamed, siteNext, type SiteFields, type SiteLine, type SiteStage, type SiteStand, type SiteState } from "../core/site.ts";
+import { isNew, ownerSaid, readSite, siteCompare, siteCount, siteEntered, siteFailed, siteLines, siteNamed, siteNext, siteNumber, type SiteFields, type SiteLine, type SiteStage, type SiteStand, type SiteState } from "../core/site.ts";
 import type { Tree } from "../core/tree.ts";
 
 const SAID: Record<SiteState, string> = { there: "there", new: "to enter", changed: "to change", sources: "to add the source", gone: "to take off" };
@@ -43,7 +43,8 @@ const reliable = (s: Source | undefined) =>
 /** What to do at the site for one thing, field by field. */
 function toDo(tree: Tree, l: SiteLine): string[] {
   const head = `  ${l.key}  ${l.kind}${l.status ? ` (${l.status})` : ""}`;
-  if (l.state === "gone") return [`${head}  take off: ${l.there || l.said}`];
+  const why = l.because ? [`    why: ${l.because}`] : [];
+  if (l.state === "gone") return [`${head}  take off: ${l.there || l.said}`, ...why];
   const out: string[] = [];
   if (l.kind === "FAMILY") {
     const [here, there] = [l.said, l.there ?? ""].map((x) => x.split(", ").filter(Boolean)) as [string[], string[]];
@@ -57,6 +58,7 @@ function toDo(tree: Tree, l: SiteLine): string[] {
   else if (l.state === "sources") out.push(`${head}  there: ${l.said || "(nothing more)"} — add only the source`);
   else if (l.fields) out.push(`${head}  new`, ...(Object.keys(FIELD) as (keyof SiteFields)[]).filter((k) => l.fields![k]).map((k) => `    ${FIELD[k]}: ${l.fields![k]}`));
   else out.push(`${head}  new`, `    ${l.said}`);
+  if (l.state === "changed") out.push(...why);
   for (const id of l.add ?? []) {
     const s = tree.get<Source>(id);
     out.push(`    source ${id}: ${[s?.title, s?.author, s?.locator, s?.callNumber, s?.url].filter(Boolean).join(" · ")}`, `      how reliable: ${reliable(s)}`);
@@ -80,6 +82,7 @@ register(
       const n = (s: SiteState) => all.filter((l) => l.state === s).length;
       const owners = byOwner(all.filter((l) => l.state !== "there"));
       const file = readSite(tree).file;
+      const fresh = tree.list<Person>("person").filter((p) => !p.retracted && !p.mergedInto && isNew(p)).length;
       const at = (s: SiteStage) => all.filter((l) => l.stage === s).length;
       const stages = { enter: at("enter"), entered: at("entered"), confirmed: at("confirmed"), none: at("none") };
       const why = new Map<string, number>();
@@ -91,9 +94,10 @@ register(
           `to enter: ${stages.enter} → entered: ${stages.entered} → confirmed: ${stages.confirmed}`,
           `not to enter: ${stages.none}${why.size ? ` — ${[...why].sort((a, b) => b[1] - a[1]).map(([w, x]) => `${x} ${w}`).join("; ")}` : ""}`,
           `not on the site as here: ${count.new} new · ${count.changed} changed · ${count.sources} without a source · ${count.gone} to take off, of ${[...owners.keys()].filter((o) => o.startsWith("P")).length} people and ${[...owners.keys()].filter((o) => o.startsWith("F")).length} families`,
+          fresh ? `new people, with no number of the site yet (nobody there to compare with): ${fresh}` : undefined,
           file ? `the site's last file read: ${file.day ? `of ${file.day}` : file.at.slice(0, 10)}` : undefined,
         ),
-        data: { ...count, stages, why: Object.fromEntries(why), owners: owners.size, ...(file ? { file } : {}) },
+        data: { ...count, new_people: fresh, stages, why: Object.fromEntries(why), owners: owners.size, ...(file ? { file } : {}) },
       };
     },
   },
@@ -116,8 +120,10 @@ register(
       return {
         text: lines(
           `${ownerSaid(tree, next.owner)}${next.ids.length ? ` — on the site ${next.ids.join(", ")}` : ""}`,
+          next.new ? "  a new person: the site has given them no number, there is nobody there to compare with" : undefined,
           next.add ? `  not on the site yet: add as ${relation.join("; ")}` : undefined,
           ...next.lines.flatMap((l) => toDo(tree, l)),
+          next.new && next.add ? `once they are there, their number first: strom site number ${next.owner} <the address of their page>` : undefined,
           `entered and looked at on the page: strom site entered ${next.lines.map((l) => l.key).join(" ")}`,
           `it did not work: strom site failed <E…|P….N|F…> --why "…"`,
           `after this one: ${next.left.things} things of ${next.left.owners} more`,
@@ -183,7 +189,7 @@ register(
       "(P…): their names and facts (a marriage: its E…, who belongs to a family: F…). A thing taken back in the research: taken off the site. The next file of the site\n" +
       "checks it (strom site compare).",
     args: [{ name: "what", description: "facts (E…), names (P….N), families (F…: who belongs to them) or whole people (P…)", required: true, variadic: true }],
-    examples: ["strom site entered E0001 P0001.N", "strom site entered P0001"],
+    examples: ["strom site entered E0001", "strom site entered P0001"],
     run(ctx, { args }) {
       const tree = ctx.tree();
       const r = siteEntered(tree, args);
@@ -195,6 +201,27 @@ register(
     },
   },
   {
+    path: ["site", "number"],
+    summary: "Write down the number the web site gave a person entered there: they are known by it from then on",
+    group: "people",
+    tree: true,
+    writes: true,
+    description:
+      "Somebody the research found itself has no number of the site. Right after they were entered there: the address of\n" +
+      "their page, or the number of the site's file (I…). Without it strom takes no word that they were entered, and\n" +
+      "never looks for them by their name.",
+    args: [
+      { name: "person", description: "the person (P…)", required: true },
+      { name: "number", description: "the address of their page on the site, or I… of its file", required: true },
+    ],
+    examples: ["strom site number P0004 I501245"],
+    run(ctx, { args }) {
+      const tree = ctx.tree();
+      const r = siteNumber(tree, args[0]!, args[1]!);
+      return { text: `${ownerSaid(tree, r.person)}: ${r.number} on the site`, data: r };
+    },
+  },
+  {
     path: ["site", "compare"],
     summary: "A fresh file exported from the family tree's web site against the research: what is there, what is not",
     group: "people",
@@ -202,19 +229,23 @@ register(
     writes: true,
     description:
       "Marks what of the research the file has; what somebody said to be entered and a file of a later day has not is to be\n" +
-      "entered again (a file of the same day only says so; --fresh: it was made after the last entering). Nothing of\n" +
-      "the records changes: what the site has and the research has not comes in with strom sync.",
+      "entered again (a file of the same day only says so; --fresh: it was made after the last entering). Of\n" +
+      "the records only the site's own ID of a person is kept, so that nobody is made twice; what the site has and\n" +
+      "the research has not comes in with strom sync.",
     args: [{ name: "file", description: "the GEDCOM file the site exported (the whole tree)", required: true }],
-    options: [{ name: "fresh", type: "boolean", description: "the file was exported after the last thing was entered there" }],
+    options: [
+      { name: "fresh", type: "boolean", description: "the file was exported after the last thing was entered there" },
+      { name: "by-name", type: "boolean", description: "this once: people the site has under a number nobody wrote down, by their name, birth and a relative; their number is kept" },
+    ],
     examples: ["strom site compare family.ged", "strom site compare family.ged --fresh"],
     run(ctx, { args, opts }) {
       const tree = ctx.tree();
       const file = ctx.resolvePath(args[0]!);
       if (!fs.existsSync(file)) throw new UsageError(`there is no file ${args[0]}`, { code: "tree.empty", params: { file: args[0]! } });
-      const r = siteCompare(tree, file, { fresh: !!opts.fresh });
+      const r = siteCompare(tree, file, { fresh: !!opts.fresh, byName: !!opts["by-name"] });
       return {
         text: lines(
-          `${r.day ? `the site's file of ${r.day}` : "the site's file"}: ${r.people.file} people, ${r.people.found} of them the research's; ${r.people.absent} people of the research are not in it`,
+          `${r.day ? `the site's file of ${r.day}` : "the site's file"}: ${r.people.file} people, ${r.people.found} of them the research's; ${r.people.absent} people of the research are not in it${r.people.new ? ` (${r.people.new} new, with no number of the site)` : ""}`,
           r.strangers.length ? `${r.strangers.length} people are on the site and not in the research — add them there first: ${r.strangers.map((x) => `${x.name || "?"} (${x.id})`).join(", ")}` : undefined,
           `${r.confirmed} things are on the site as here`,
           r.unseen.length ? `${r.unseen.length} said to be entered ${r.decided ? "are not there — to be entered again" : "are not in it (a file of the same day: exported after the entering, add --fresh)"}:` : undefined,

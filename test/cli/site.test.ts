@@ -89,6 +89,13 @@ test("the site's own file: everything of it is there; what the research finds, c
     await w.ok(["event", "retract", other, "--reason", "another Jan"]);
     assert.deepEqual(states(w), []);
     assert.equal((await w.run(["site", "entered", other])).code, 2);
+    // changed, then rejected here: the site still has what the import said — to be taken off, with why
+    const birth = siteLines(open(w)).find((l) => l.owner === jan && l.kind === "BIRT")!.key;
+    await w.ok(["event", "edit", birth, "--date", "BEF 1830", "--reason", "his son's age", "--cite", s]);
+    await w.ok(["event", "retract", birth, "--reason", "no record says it"]);
+    await compare(w, "z.ged", file("3 JAN 2026"));
+    assert.deepEqual(left(w).map((l) => [l.key, l.state, l.stage, l.there]), [[birth, "gone", "enter", "12 MAR 1841 · Lhota"]]);
+    assert.match((await w.ok(["site", "next"])).out, /take off: 12 MAR 1841 · Lhota\n    why: rejected \d{4}-\d\d-\d\d: no record says it/);
     await w.ok(["check"]);
   } finally {
     w.cleanup();
@@ -125,7 +132,7 @@ test("a file of a later day outweighs what was said to be entered; one of the sa
   }
 });
 
-test("a person entered there by hand has no ID the research knows: found by their name, birth and family; the family says who is not there yet", opts, async () => {
+test("a person entered there by hand under a number nobody wrote down: by name only when asked, once; the family says who is not there yet", opts, async () => {
   const { w, jan } = await world();
   try {
     await compare(w, "a.ged", file("2 JAN 2026"));
@@ -135,7 +142,11 @@ test("a person entered there by hand has no ID the research knows: found by thei
     await w.ok(["family", "child", fam, marie]);
     assert.deepEqual(states(w), [`${fam} FAMILY changed`, `${marie} BIRT new`, `${marie} NAME new`]);
     const hers = ["0 @I9@ INDI", "1 NAME Marie /Lhotáková/", "1 SEX F", "1 BIRT", "2 DATE 1870", "1 _UID 1234567800000000000000000000ABCD9999", "1 FAMC @F1@"];
-    const r = await compare(w, "b.ged", file("3 JAN 2026", {}, hers, ["1 CHIL @I9@"]));
+    // nobody new is looked for by name
+    const alone = await compare(w, "n.ged", file("3 JAN 2026", {}, hers, ["1 CHIL @I9@"]));
+    assert.match(alone.out, /4 people, 3 of them the research's; 1 people of the research are not in it \(1 new, with no number of the site\)/);
+    assert.match(alone.out, /not in the research — add them there first: Marie Lhotáková \(I9\)/);
+    const r = await compare(w, "b.ged", file("3 JAN 2026", {}, hers, ["1 CHIL @I9@"]), "--by-name");
     assert.match(r.out, /4 people, 4 of them the research's/);
     assert.deepEqual(states(w), []);
     // known since by the site's own number: another name, no birth — still her; somebody else there is said by name
@@ -145,6 +156,10 @@ test("a person entered there by hand has no ID the research knows: found by thei
     assert.match(again.out, /1 people are on the site and not in the research — add them there first: Karel Jiný \(I10\)/);
     await compare(w, "d.ged", file("5 JAN 2026", {}, hers, ["1 CHIL @I9@"]));
     assert.deepEqual(states(w), []);
+    assert.match(JSON.stringify(open(w).get<Person>(marie)!.originalIds), /1234567800000000000000000000ABCD9999.*"xid":true/);
+    // and strom sync knows them by it: nobody is made twice
+    const sync = await w.ok(["sync", write(w, "e.ged", file("6 JAN 2026", {}, renamed)), "--force", "--json"]);
+    assert.deepEqual(sync.json.changes.filter((c: { kind: string }) => c.kind === "person.new").map((c: { name: string }) => c.name), ["Karel /Jiný/"]);
     // a whole person by their number: names and facts, never their marriage unsaid
     await w.ok(["event", "add", jan, "DEAT", "--date", "1901"]);
     await w.ok(["name", "add", jan, "Johann /Lhotak/", "--kind", "alias"]);
@@ -277,12 +292,26 @@ test("somebody new is added there as a relative of who is there; then the family
     await w.ok(["family", "child", fam.id, marie]);
     const n = (await next(w))!;
     assert.deepEqual([n.owner, n.add], [marie, [{ as: "child", of: [...fam.partners] }]]);
+    // new: no number of the site; entered there it has one, and without it nobody's word is taken
+    assert.match((await w.ok(["site", "next"])).out, /a new person: .*nobody there to compare with[\s\S]*their number first: strom site number/);
+    assert.match((await w.ok(["site", "status"])).out, /new people, with no number of the site yet .*: 1/);
+    const early = await w.run(["site", "entered", marie]);
+    assert.equal(early.code, 2);
+    assert.match(early.err, /new on the site — first the number it gave them/);
+    assert.equal((await w.run(["site", "number", marie, "Marie"])).code, 2);
+    assert.equal((await w.ok(["site", "number", marie, "https://www.example.org/profile-OYYV-4501245/marie", "--json"])).json.number, "I501245");
+    assert.equal((await w.run(["site", "number", fam.partners[0]!, "I501245"])).code, 2, "one number, one person");
     await w.ok(["site", "entered", marie]);
     const f = (await next(w))!;
     assert.equal(f.owner, fam.id);
     assert.ok(f.lines[0]!.todo.some((x) => /^add: child Marie Lhotáková/.test(x)), JSON.stringify(f.lines));
     await w.ok(["site", "entered", fam.id]);
     assert.equal(await next(w), null);
+    // the site's file: known by the number whatever the name says there, and the rest of their IDs is kept
+    const there = ["0 @I501245@ INDI", "1 NAME Maria /Nová/", "1 SEX F", "1 _UID 1234567800000000000000000000ABCD9999", "1 RIN MH:I501245", "1 FAMC @F1@"];
+    const seen = await compare(w, "b.ged", file("3 JAN 2026", {}, there, ["1 CHIL @I501245@"]), "--fresh");
+    assert.match(seen.out, /4 people, 4 of them the research's/);
+    assert.match(JSON.stringify(open(w).get<Person>(marie)!.originalIds), /MH:I501245.*1234567800000000000000000000ABCD9999/);
   } finally {
     w.cleanup();
   }
