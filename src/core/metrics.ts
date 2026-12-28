@@ -367,8 +367,14 @@ export const PUBLIC_SECOND_LEVEL: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Names one level lower under which a state gives each of its archives a site of its own: the terms, the pace and the
+ * refusals of one are not another's (cn.archives.gov.ua is not e-resource.poltava.archives.gov.ua).
+ */
+const PUBLIC_THIRD_LEVEL: ReadonlySet<string> = new Set(["archives.gov.ua"]);
+
+/**
  * The site a host belongs to, as the threshold of an agent's web fetch counts it: its registrable domain — the two last
- * labels, three under a PUBLIC_SECOND_LEVEL ("ia801408.us.archive.org" → "archive.org", "api.kramerius.mzk.cz" →
+ * labels, three under a PUBLIC_SECOND_LEVEL, four under a PUBLIC_THIRD_LEVEL ("ia801408.us.archive.org" → "archive.org", "api.kramerius.mzk.cz" →
  * "mzk.cz"); no port; an IP address, localhost or a name of one label as it is; punycode as webHost gives it.
  */
 export function webDomain(host: string): string {
@@ -391,6 +397,7 @@ function domainOf(host: string): string {
   const labels = h.split(".").filter(Boolean);
   if (labels.length <= 2) return labels.join(".");
   const two = labels.slice(-2).join(".");
+  if (labels.length > 3 && labels.at(-4) !== "www" && PUBLIC_THIRD_LEVEL.has(labels.slice(-3).join("."))) return labels.slice(-4).join(".");
   return PUBLIC_SECOND_LEVEL.has(two) ? labels.slice(-3).join(".") : two;
 }
 

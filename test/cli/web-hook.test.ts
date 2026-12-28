@@ -628,6 +628,11 @@ test("the site a host is counted under: its registrable domain — the last two 
     ["ebadatelna.soapraha.gov.cz", "soapraha.gov.cz"],
     ["vademecum.soahradec.gov.cz", "soahradec.gov.cz"],
     ["www.minv.gov.sk", "minv.gov.sk"],
+    // Ukraine's too, one level lower
+    ["e-resource.poltava.archives.gov.ua", "poltava.archives.gov.ua"],
+    ["cn.archives.gov.ua", "cn.archives.gov.ua"],
+    ["www.archives.gov.ua", "archives.gov.ua"],
+    ["archives.gov.ua", "archives.gov.ua"],
     ["a.b.example.com.br", "example.com.br"],
     ["matriky.xn--pklad-zsa96e.cz:8080", "xn--pklad-zsa96e.cz"],
     ["example.org.", "example.org"],
@@ -638,6 +643,18 @@ test("the site a host is counted under: its registrable domain — the last two 
     ["localhost:3000", "localhost"],
   ] as const)
     assert.equal(webDomain(host), site, host);
+});
+
+test("an archive's level is not its neighbour's under a name the state's archives share; its own hosts keep it", opts, async () => {
+  const w = new World();
+  await w.withTree();
+  await w.ok(["repo", "add", "First archive", "--country", "UA", "--url", "https://first.archives.gov.ua", "--automation", "manual"]);
+  await w.ok(["repo", "add", "Second archive", "--country", "UA", "--url", "https://e-resource.second.archives.gov.ua"]);
+  const said = async (url: string) => (await w.run(["net", "web", "--check", url])).out;
+  assert.match(await said("https://files.first.archives.gov.ua/1.jpg"), /refused[\s\S]*manual \(tree\)/);
+  const second = await said("https://e-resource.second.archives.gov.ua/1.jpg");
+  assert.doesNotMatch(second, /First archive|manual/);
+  w.cleanup();
 });
 
 test("past the soft threshold of a site (its mirrors counted together): never refused for the number, one request per WEB_SOFT_GAP_MS to the whole site, the connector advised once with its exact line; past web.perHost refused in a run, the site named, the connector the way on", opts, async () => {
