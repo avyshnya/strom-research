@@ -579,9 +579,9 @@ export function changeLines(tree: Tree, ops: Op[], subject: string, lang: string
       continue;
     }
     // what was entered on the family tree's web site, or its file compared (quality/site.json)
-    if (o.op === "site.entered" || o.op === "site.compare" || o.op === "site.hold") {
+    if (o.op === "site.entered" || o.op === "site.compare" || o.op === "site.failed") {
       const whose = /^on the site: (.+) — \d+ entered/su.exec(o.summary)?.[1] ?? "";
-      say(o.op === "site.hold" ? phrase(lang, o.summary.startsWith("held") ? "log.site.hold" : "log.site.release", { n: String(o.summary.replace(/ — .*/su, "").split(", ").length) }) : o.op === "site.entered" ? phrase(lang, "log.site.entered", { who: whose }) : phrase(lang, "log.site.compare", { n: /compared: (\d+)/u.exec(o.summary)?.[1] ?? "0" }));
+      say(o.op === "site.failed" ? phrase(lang, "log.site.failed", { n: String(o.summary.replace(/ — .*/su, "").split(", ").length) }) : o.op === "site.entered" ? phrase(lang, "log.site.entered", { who: whose }) : phrase(lang, "log.site.compare", { n: /compared: (\d+)/u.exec(o.summary)?.[1] ?? "0" }));
       continue;
     }
     // a suggestion of a new line closed by the person, or opened again (quality/suggest.json, quality/offline.json; spec 183)
