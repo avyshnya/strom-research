@@ -226,7 +226,7 @@ test("one line, nobody chooses: to enter → entered → confirmed; not in the s
     await w.ok(["event", "edit", post, "--value", "master weaver", "--reason", "the guild's book"]);
     assert.deepEqual(stage(w, post), ["enter", ""], "another value is tried anew");
     // somebody remembers it: a source, but how sure it is the status says
-    const told = (await w.ok(["source", "add", "What her grandson remembers", "--kind", "family-memory", "--json"])).json.source.id;
+    const told = (await w.ok(["source", "add", "What her grandson remembers", "--kind", "family-memory", "--transcript", "she was a hard woman", "--json"])).json.source.id;
     await w.ok(["cite", guess, told]);
     assert.deepEqual(stage(w, guess), ["none", "not sure enough: lead"]);
     // surer now: on its way by itself
@@ -235,6 +235,7 @@ test("one line, nobody chooses: to enter → entered → confirmed; not in the s
     // the memory goes along as its source, said to be a memory
     const todo = (await next(w))!.lines.find((l) => l.key === guess)!.todo;
     assert.ok(todo.some((x) => x.includes("What her grandson remembers")) && todo.some((x) => x.startsWith("how reliable: 1 of 3 — somebody's memory")), JSON.stringify(todo));
+    assert.doesNotMatch(todo.join(" "), /hard woman/, "their words, one by one, are not for the site");
     await w.ok(["check"]);
   } finally {
     w.cleanup();
@@ -335,6 +336,32 @@ test("the same document under another address is there already; the site's own s
     assert.match(todo, /page: ДАПО Р-2222 оп\.3 спр\.9, https:/);
     assert.match(todo, /text: What Jan said\n/);
     assert.doesNotMatch(todo, /P0001|00000000-1111|555304/);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("a book is known there by its own title, of the same years; the research's remarks on it do not go along", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    const book = async (title: string, years: string) => (await w.ok(["recordset", "add", title, "--years", years, "--json"])).json.recordset.id as string;
+    const paper = await book("Edition: «The Weavers' Gazette» (scans, 40 issues) · news, appointments", "1865-1916");
+    const old = await book("Edition: «Almanac of the Weavers' Town» 1902 · officials", "1902");
+    const told = await book("Edition: A. Author «Paths of the Weavers' Land», 2022 — a file from a friend · families, 1718", "1718");
+    const src = async (title: string, ...more: string[]) => (await w.ok(["source", "add", title, "--kind", "other", "--json", ...more])).json.source.id as string;
+    const post = await addFact(w, jan, "OCCU", "--value", "weaver", "--status", "probable", "--cite", await src("Gazette 1872, no. 4", "--recordset", paper, "--locator", "p. 105"));
+    await w.ok(["cite", post, await src("Almanac 1902, p. 7", "--recordset", old, "--locator", "p. 7")]);
+    await w.ok(["cite", post, await src("Paths, the hamlets", "--recordset", told, "--locator", "line 34")]);
+    await w.ok(["cite", post, await src("Baptism of his son", "--locator", "ДАПО ф.33 оп.4 спр.5, 1876, № 55")]);
+    await compare(w, "a.ged", file("2 JAN 2026", {}, ["0 @S1@ SOUR", "1 TITL The Weavers' Gazette, 1863–1917 (printed)", "0 @S2@ SOUR", "1 TITL Almanac of the Weavers' Town for 1904"]));
+    const todo = (await next(w))!.lines.find((l) => l.key === post)!.todo.join("\n");
+    assert.match(todo, /source: choose “The Weavers' Gazette, 1863–1917 \(printed\)”/);
+    assert.match(todo, /else make it: Almanac of the Weavers' Town, 1902\n/, "another year's is another book");
+    assert.match(todo, /else make it: Paths of the Weavers' Land, 2022\n/);
+    assert.match(todo, /else make it: ДАПО ф\. 33, оп\. 4, спр\. 5\n/);
+    assert.doesNotMatch(todo, /40 issues|appointments|officials|Edition|friend/);
+    await compare(w, "b.ged", file("3 JAN 2026", {}, ["0 @S1@ SOUR", "1 TITL A. Author — «Paths of the Weavers' Land», 2022"]));
+    assert.match((await next(w))!.lines.find((l) => l.key === post)!.todo.join("\n"), /source: choose “A\. Author — «Paths of the Weavers' Land», 2022”/);
   } finally {
     w.cleanup();
   }

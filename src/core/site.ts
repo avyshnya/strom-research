@@ -568,6 +568,14 @@ function shelfmark(text: string | undefined): { archive?: string; fond: string; 
 /** Text of the research's own (its numbers of records, of conversations) is nothing for the site. */
 const forSite = (t: string | undefined) => (t && !/[\da-f]{8}-[\da-f]{4}-/iu.test(t) ? t.replace(/\s*\((?:[A-Z]\p{N}{4,}[,;\s]*)+\)/gu, "").trim() : "");
 
+/** A book's or a paper's own title, out of the research's words on it (`Edition: «The Parish Gazette» (scans, 40 issues) · news`). */
+const ownTitle = (t: string | undefined) => /[«„“"]([^«»„“”"]{8,})[»“”"]/u.exec(t ?? "")?.[1]?.trim();
+
+const yearsIn = (t: string | undefined) => (t?.match(/(?<!\d)1[5-9]\d\d(?!\d)|(?<!\d)20\d\d(?!\d)/gu) ?? []).map(Number);
+
+/** The years two titles name can be of one book: none named, or their spans meet. */
+const yearsMeet = (a: number[], b: number[]) => !a.length || !b.length || (Math.min(...a) <= Math.max(...b) && Math.min(...b) <= Math.max(...a));
+
 /** A source as the fields of the site's citation take it. */
 export interface SiteCite {
   /** The site's own source to choose, by the shelfmark (or a title alike); none known: the one it is of, in the research's words. */
@@ -586,20 +594,28 @@ export function siteCite(tree: Tree, id: string): SiteCite {
   const talk = [s.locator, s.callNumber].some((t) => t && !forSite(t));
   const call = talk ? "" : forSite(s.callNumber || set?.callNumber);
   const title = forSite(s.title) || s.title;
-  const mark = shelfmark(call) ?? shelfmark(set?.title);
+  const mark = shelfmark(call) ?? shelfmark(set?.title) ?? (talk ? undefined : shelfmark(s.locator));
+  const book = mark ? undefined : ownTitle(set?.title);
+  // (the year it came out, said right after its title; the book's years here can be of what it tells about)
+  const out = book ? /^[»“”"][\s,(]*(\d{4}(?:\s*[-–]\s*\d{4})?)(?!\d)/u.exec(set!.title.slice(set!.title.indexOf(book) + book.length))?.[1] : undefined;
   const there = readSite(tree).sources ?? [];
   const same = (exact: boolean) => there.find((t) => {
     const m = shelfmark(t);
     return !!m && !!mark && m.fond === mark.fond && (exact ? !!m.file && m.file === mark.file : !m.file) && (!m.archive || !mark.archive || m.archive === mark.archive);
   });
-  const source = same(true) ?? same(false) ?? there.find((t) => words(t) === words(title));
-  const said = (s.transcript ?? "").replace(/\s+/gu, " ").trim();
+  const source = same(true) ?? same(false) ?? there.find((t) => words(t) === words(title))
+    ?? (book && set ? there.find((t) => inside(words(book), words(t)) && yearsMeet(yearsIn(t), yearsIn(`${set.title} ${set.years ?? ""}`))) : undefined);
+  // what somebody told, word for word, is the research's own (of the living, never meant for the family to read): who told it and when goes, their words stay
+  const told = talk || s.kind === "family-memory" || s.kind === "family-tree";
+  const said = told ? "" : (s.transcript ?? "").replace(/\s+/gu, " ").trim();
   return {
     ...(source ? { source } : {}),
-    of: set ? [set.title, set.years].filter(Boolean).join(", ") : [title, s.author].filter(Boolean).join(", "),
+    // (what follows a " · " is a remark of the research's)
+    // no book of it here, its file known: that file, one source of the site for all that is cited from it
+    of: set ? [book ?? set.title.split(" · ")[0]!.trim(), out ?? set.years].filter(Boolean).join(", ") : mark?.file && mark.archive ? `${mark.archive} ф. ${mark.fond.split("/")[0]!.toLocaleUpperCase()}, оп. ${mark.fond.split("/")[1]}, спр. ${mark.file}` : [title, s.author].filter(Boolean).join(", "),
     page: [call, talk ? "" : forSite(s.locator), s.url].filter(Boolean).join(", "),
     text: said ? `${title}: «${said.length > 600 ? `${said.slice(0, 600).replace(/\s\S*$/u, "")} …` : said}»` : title,
-    quay: s.kind === "family-memory" || s.kind === "family-tree" || talk ? 1 : s.information === "primary" && s.form === "original" ? 3 : 2,
+    quay: told ? 1 : s.information === "primary" && s.form === "original" ? 3 : 2,
   };
 }
 
