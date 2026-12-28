@@ -247,6 +247,27 @@ test("--keep-open: where the agent decides, it takes back a proposal an agent ma
   }
 });
 
+test("--dry-run of an agent's decision and of --keep-open writes nothing: what it may is checked on the tree first", opts, async () => {
+  const w = await world();
+  try {
+    await w.ok(["config", "set", "hypotheses.decide", "agent", "--for-tree"], { tty: true });
+    await w.ok(["hypothesis", "propose", "H2", "--variant", "A", "--decision", "S1 v Lhotě"], AGENT);
+    await w.ok(["hypothesis", "argue", "H2", "A", "--for", "S1 jmenuje Lhotu"], AGENT);
+    const before = [hyp(w, "H0001"), hyp(w, "H0002")];
+    for (const argv of [
+      ["hypothesis", "decide", "H2", "--keep-open", "--dry-run"],
+      ["hypothesis", "decide", "H2", "--variant", "A", "--decision", "S1 v Lhotě", "--dry-run"],
+      ["hypothesis", "decide", "H2", "--abandon", "--decision", "S1", "--dry-run"],
+    ]) {
+      const r = await w.run(argv, AGENT);
+      assert.equal(r.code, 0, argv.join(" ") + r.out + r.err);
+      assert.deepEqual([hyp(w, "H0001"), hyp(w, "H0002")], before, argv.join(" "));
+    }
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("--keep-open without a proposal: an open hypothesis left open by the person (leftOpen), a decided one refused", opts, async () => {
   const w = await world();
   try {

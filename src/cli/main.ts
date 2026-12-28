@@ -314,6 +314,9 @@ async function mainOf(argv: string[], io: IO, env: Env, cwd: string): Promise<nu
     }
 
     const ctx = Context.fromOptions({ env, cwd, io, json, values: v });
+    // before anything opens the tree: a check of what an agent may (agentMay, refusesFirst) opens it first, and a tree
+    // opened without it wrote the dry run for real
+    if (def.writes && v["dry-run"]) ctx.dryRun = true;
     // the IDs it names tell which session is the command's when its agent holds one in each of several researches
     ctx.refs = [...parsed.positionals, ...Object.values(v).flatMap((x) => (typeof x === "string" ? [x] : Array.isArray(x) ? x : []))]
       .flatMap((x) => String(x).split(",").map((y) => y.trim()))
@@ -607,7 +610,6 @@ async function mainOf(argv: string[], io: IO, env: Env, cwd: string): Promise<nu
     const shows = severalRecords(def, args) ? match(["show"])?.def : undefined;
     if (!shows) checkArgs(def, args, parsed.fix, own, parsed.values);
 
-    if (def.writes && v["dry-run"]) ctx.dryRun = true;
     const work = async (): Promise<Result> => {
       // Never write on top of data that was changed outside strom.
       // (a command that locks only while it writes looks under the lock too: another strom may be in the middle of a write)
