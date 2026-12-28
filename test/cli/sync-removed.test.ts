@@ -1,7 +1,7 @@
 // strom sync (spec 195): what the user took off in the Strom app since the research gave the tree — a note of a person
 // or a couple, a fact's note, another name — never "nothing new" and never deleted in silence. A note of a person or
 // a couple the research has as the app was given it is taken back with its history (strom note restore puts it back),
-// one the research changed since only said with the command, a line written over corrected with its history (no
+// one the research changed since the person's question, a line written over corrected with its history (no
 // second note); with no state the file stands on only said; a tree sent back unedited is nothing at all (a long note,
 // an emoji at its end, any script).
 
@@ -38,17 +38,19 @@ const LONG = `Statek ze Lhoty předán synovi; ${"výměnek s právem bydlení v
 /** Lhotákovi: Václav with two notes and another name, Ludmila, their marriage with a note, Václav's baptism with one. */
 async function setUp(): Promise<World> {
   const w = new World();
-  await w.withTree("Lhotákovi");
-  await w.ok(["lang", "cs"]);
-  await w.ok(["person", "add", "Václav /Lhoták/", "--sex", "M"], PERSON); // P0001
-  await w.ok(["note", "add", "P0001", "Sedlák ze Lhoty č. 12."], PERSON);
-  await w.ok(["note", "add", "P0001", LONG], PERSON);
-  await w.ok(["name", "add", "P0001", "Wenzel /Lhottak/"], PERSON);
-  await w.ok(["source", "add", "Křest Václava Lhotáka 1871", "--kind", "baptism", "--transcript", "Václav, syn Jana Lhotáka ze Lhoty č. 12.", "--locator", "fol. 12"], PERSON); // S0001
-  await w.ok(["event", "add", "P0001", "CHR", "--date", "3 MAR 1871", "--place", "Lhota", "--note", "Kmotr z Lhoty.", "--cite", "S0001", "--locator", "fol. 12"], PERSON);
-  await w.ok(["person", "add", "Ludmila /Lhotáková/", "--sex", "F"], PERSON); // P0002
-  await w.ok(["family", "add", "--partner", "P0001", "--partner", "P0002"], PERSON); // F0001
-  await w.ok(["note", "add", "F0001", "Svatba ve Lhotě."], PERSON);
+  await w.ready("setUp", async () => {
+    await w.withTree("Lhotákovi");
+    await w.ok(["lang", "cs"]);
+    await w.ok(["person", "add", "Václav /Lhoták/", "--sex", "M"], PERSON); // P0001
+    await w.ok(["note", "add", "P0001", "Sedlák ze Lhoty č. 12."], PERSON);
+    await w.ok(["note", "add", "P0001", LONG], PERSON);
+    await w.ok(["name", "add", "P0001", "Wenzel /Lhottak/"], PERSON);
+    await w.ok(["source", "add", "Křest Václava Lhotáka 1871", "--kind", "baptism", "--transcript", "Václav, syn Jana Lhotáka ze Lhoty č. 12.", "--locator", "fol. 12"], PERSON); // S0001
+    await w.ok(["event", "add", "P0001", "CHR", "--date", "3 MAR 1871", "--place", "Lhota", "--note", "Kmotr z Lhoty.", "--cite", "S0001", "--locator", "fol. 12"], PERSON);
+    await w.ok(["person", "add", "Ludmila /Lhotáková/", "--sex", "F"], PERSON); // P0002
+    await w.ok(["family", "add", "--partner", "P0001", "--partner", "P0002"], PERSON); // F0001
+    await w.ok(["note", "add", "F0001", "Svatba ve Lhotě."], PERSON);
+  });
   return w;
 }
 
@@ -115,18 +117,19 @@ test("a person's note taken off in the app, the research's as given: taken back 
   }
 });
 
-test("a note the research changed since it was given, taken off in the app: only said with the command, nothing taken", opts, async () => {
+test("a note the research changed since it was given, taken off in the app: the person's question, nothing taken till they decide", opts, async () => {
   const w = await setUp();
   try {
     const file = send(w, "gone.ged", withoutNote(appFile(w), 1, "Sedlák ze Lhoty"));
     await w.ok(["note", "edit", "P0001", "1", "Sedlák ze Lhoty č. 12, rychtář.", "--reason", "matrika"], PERSON);
     const r = await w.ok(["sync", file, "--json"]);
-    assert.deepEqual(gone(r.json.changes).map((c: any) => `${c.kind} ${c.action} ${c.noteN}`), ["note.gone report 1"], JSON.stringify(r.json.changes));
-    const text = await w.ok(["sync", file]);
-    assert.match(text.out, /strom note retract P0001 1 --reason "odstraněno v aplikaci Strom"/u);
+    assert.deepEqual(gone(r.json.changes).map((c: any) => `${c.kind} ${c.action} ${c.noteN}`), ["note.gone conflict 1"], JSON.stringify(r.json.changes));
     const a = await w.ok(["sync", file, "--apply", "--json"], PERSON);
-    assert.equal(open(w).get<Person>("P0001")!.notes.length, 2);
-    assert.equal(a.json.input, null);
+    const live = () => open(w).get<Person>("P0001")!.notes.map((n) => n.text);
+    assert.ok(live().includes("Sedlák ze Lhoty č. 12, rychtář."));
+    assert.equal(a.json.conflicts.length, 1);
+    await w.ok(["conflict", "resolve", a.json.conflicts[0].id, "--take", "user", "--reasoning", "omyl"], PERSON);
+    assert.ok(!live().includes("Sedlák ze Lhoty č. 12, rychtář."));
   } finally {
     w.cleanup();
   }

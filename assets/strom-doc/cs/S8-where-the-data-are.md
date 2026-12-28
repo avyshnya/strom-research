@@ -164,10 +164,13 @@ z archivu stáhnout znovu, rodinné fotky a originály ne.
   rodinné fotky a originály vždy všechny, i se zmenšenými kopiemi souborů stromu. Balík nese i dávky z aplikace.
 - Dávky z aplikace jdou v balíku i s názvem, lidmi a poznámkou; `strom unpack` je vrátí i se soubory dávky
   ([R11.4](R11-material-from-the-user.md#R11.4)).
+- Když v dané složce platí jiný strom než rozbalený, `strom unpack` to řekne
+  ([S1.7](S1-connecting-app-and-research.md#S1.7)).
 - `strom trees remove` nejdřív nabídne zálohu balíkem se všemi skeny z archivů, rodinnými fotkami i originály (vrátí
-  ji `strom unpack`), pak se zeptá zvlášť na skeny a zvlášť na rodinné fotky
-  a originály, které žádný jiný rodokmen nepoužívá; u rodinných fotek je výchozí odpověď ne. Odebrání potvrdí
-  napsaný název rodokmenu. Soubory jdou do koše jako jedna složka „<název> – soubory“.
+  ji `strom unpack`), pak se zeptá zvlášť na skeny a zvlášť na rodinné fotky a originály, které žádný jiný rodokmen
+  nepoužívá; u rodinných fotek je výchozí odpověď ne. Odebrání potvrdí napsaný název rodokmenu. Soubory jdou do koše
+  jako jedna složka „<název> – soubory“.
+- Jeden úkol místo celého výzkumu předá `strom task hand` ([R2.5](R2-lines-and-queue.md#R2.5)).
 - **Hranice:**
   - balík nad 4 GB nebo nad 65 535 souborů výzkum odmítne, než cokoli zapíše: výzkum přenese zkopírovaná celá
     složka (na disk USB, do složky v cloudu). `strom trees remove` to u zálohy řekne a pokračuje bez ní;
@@ -202,12 +205,14 @@ vidět. Velký strom s mnoha fotkami se tak vejde do paměti, kterou prohlíže�
   stromy, zálohy i kopie, které ho mají. **Kopie celého stromu** ([A14.3](A14-trees-and-structure.md#A14.3)) dá úplnou
   samostatnou kopii stromu s obrázky, které nezabírají místo podruhé. Smazání kopie nebo zálohy nesmaže obrázek, který používá jiný strom.
   Obrázek, který už nepoužívá žádný strom, záloha ani otevřené okno, se smaže při úklidu po týdnu.
+  Obrázky sdílejí i stavy uložené pro doplnění od příbuzných ([S6.5](S6-tree-from-another-program.md#S6.5)).
 - Stejný obrázek ve dvou stromech je při sloučení stejný obrázek, ne rozdíl ([A8](A8-merging-trees.md)).
 - **Hranice:**
   - kniha, rodinné stránky, plakát, balíček změn a soubor pod heslem drží obrázky v paměti celé, proto se ptají dřív
     než export po obrázcích;
   - mez se týká paměti stránky, ne místa na disku: místo v úložišti prohlížeče hlídají zálohy a okno **Kde jsou
-    data** ([S8.1](#S8.1)).
+    data** ([S8.1](#S8.1)); obrazy pramenů načtené z výzkumu při nedostatku místa ustoupí samy
+    ([A3.8](A3-evidence-in-the-app.md#A3.8)).
 - **Ovládání:** oznámení „Strom „…“ se blíží mezi paměti, kterou tento prohlížeč aplikaci dává…“; otázka **Paměť
   nemusí stačit**; **Změnit strukturu…** → **Kopie celého stromu**. Správa stromů má u velikosti takového stromu
   „· obrázky sdílené“ ([A14.1](A14-trees-and-structure.md#A14.1)).

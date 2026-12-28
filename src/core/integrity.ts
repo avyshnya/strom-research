@@ -24,6 +24,8 @@ import { settingsHidden } from "./oldsettings.ts";
 import type { Op, Tree } from "./tree.ts";
 import { NeedsConsentError, StromError } from "./errors.ts";
 import { counted } from "../cli/format.ts";
+import { liveHolder } from "./lock.ts";
+import { ofFolder } from "./remembered.ts";
 import { giveNotesBack, guard, notesTakenOffByApp } from "./guard.ts";
 
 /** What changed since HEAD, with the committed versions — shared by verify and guard. */
@@ -276,28 +278,67 @@ export function inCloudOnly(abs: string): boolean {
   return !fs.existsSync(abs) && fs.existsSync(path.join(path.dirname(abs), `.${path.basename(abs)}.icloud`));
 }
 
+/** What notDownloaded saw in a folder: its stamp then, its folders and the names iCloud's placeholders there stand for. */
+interface FolderSeen {
+  key: string;
+  dirs: string[];
+  names: string[];
+}
+/**
+ * The folders of the researches as last read, each while its stamp is the same (a name put in or taken away changes it):
+ * the bridge asks at every /status and before every write of the app's, and a long research has tens of thousands of
+ * names there — read anew each time half a second, seconds on a busy computer (1225).
+ */
+const foldersSeen = ofFolder(new Map<string, FolderSeen>());
+/** A folder changed this recently may change again within the same tick of its clock: read again, not kept. */
+const FOLDER_STABLE_MS = 2000;
+/** How many folders were read (tests). */
+export const foldersRead = { count: 0 };
+
+function folderSeen(dir: string): FolderSeen | undefined {
+  let st: fs.BigIntStats;
+  try {
+    st = fs.statSync(dir, { bigint: true });
+  } catch {
+    foldersSeen.delete(dir);
+    return undefined;
+  }
+  const key = `${st.ino}:${st.mtimeNs}:${st.ctimeNs}`;
+  const had = foldersSeen.get(dir);
+  if (had?.key === key) return had;
+  foldersSeen.delete(dir);
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  foldersRead.count++;
+  const seen: FolderSeen = { key, dirs: [], names: [] };
+  for (const e of entries) {
+    if (e.isDirectory()) seen.dirs.push(e.name);
+    else {
+      const name = placeholderOf(e.name);
+      if (name) seen.names.push(name);
+    }
+  }
+  // (kept by its stamp before it was read: changed meanwhile, it has another the next time)
+  if (Date.now() - Number(st.mtimeNs / 1_000_000n) >= FOLDER_STABLE_MS) foldersSeen.set(dir, seen);
+  return seen;
+}
+
 /**
  * The files of a research iCloud has not downloaded (only their placeholders here: the research's folder in iCloud
  * Drive, its storage optimised), tree-relative with "/" — its records and history (data/) and strom.json. Reads the
- * folders' names only, never a file.
+ * folders' names only, never a file — and only those of the folders that changed since.
  */
 export function notDownloaded(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string, rel: string) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      if (e.isDirectory()) {
-        walk(path.join(dir, e.name), `${rel}${e.name}/`);
-        continue;
-      }
-      const name = placeholderOf(e.name);
-      if (name && !fs.existsSync(path.join(dir, name))) out.push(`${rel}${name}`);
-    }
+    const seen = folderSeen(dir);
+    if (!seen) return;
+    for (const d of seen.dirs) walk(path.join(dir, d), `${rel}${d}/`);
+    for (const name of seen.names) if (!fs.existsSync(path.join(dir, name))) out.push(`${rel}${name}`);
   };
   walk(path.join(root, "data"), "data/");
   if (inCloudOnly(path.join(root, "strom.json"))) out.push("strom.json");
@@ -502,6 +543,7 @@ function leftBehindOf(tree: Tree, opsChanged: git.Change[], lastLog: Map<string,
   const stale = new Set<string>();
   for (const c of opsChanged) {
     if (indexOdd.has(c.path)) continue;
+    if (tree.endedLogs.has(c.path)) stale.add(c.path);
     try {
       if (fs.statSync(path.join(tree.root, c.path)).mtimeMs < old) stale.add(c.path);
     } catch {
@@ -610,7 +652,12 @@ export function verifyFull(tree: Tree, o: { trust?: Buffer[] } = {}): Integrity 
   }
   // Logs are per session: the last word on a file is the newest operation across all of them.
   all.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  for (const op of all) for (const sf of op.files ?? []) latest.set(sf.path, sf.sha);
+  for (const op of all)
+    for (const sf of op.files ?? []) {
+      // notes that came with the result of a task (core/taskaccept.ts): the person's own files from then on, written on as any other
+      if (op.op === "task.accept" && sf.path.startsWith("notes/")) continue;
+      latest.set(sf.path, sf.sha);
+    }
   const present = new Set<string>();
   // what iCloud keeps in the cloud only (records, logs of the history): said once, first — what it holds cannot be judged
   const cloud = new Set(notDownloaded(tree.root));
@@ -671,6 +718,24 @@ export function writableUnasked(tree: Tree): boolean {
     return !verifyFast(tree, snap).findings.some((f) => f.level === "error") && !guard(tree, snap).some((f) => f.level === "error");
   } catch {
     return false;
+  }
+}
+
+/**
+ * A write ended by force between its files (Tree.finishCut) brought to its end and committed before a command that only
+ * reads: strom check and strom verify say nothing of it. Left to the next write while somebody holds the lock, where the
+ * folder cannot be written, on another computer's seal. Never throws, also where the research does not open (a newer strom's:
+ * the command itself says so, or goes on without it as the bridge does).
+ */
+export function settleCut(open: () => Tree): void {
+  try {
+    const tree = open();
+    if (tree.dryRun || !fs.existsSync(tree.cutFile) || !tree.key || liveHolder(tree.treeLockFile)) return;
+    tree.withTreeLock(() => {
+      if (writableUnasked(tree)) tree.commit("A write that ended between its files, brought to its end");
+    });
+  } catch {
+    // the next write brings it to its end
   }
 }
 

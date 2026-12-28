@@ -13,6 +13,7 @@ import type { Event, Family, Participant, ParticipantRole, Person, TreeConfig } 
 import type { Tree } from "./tree.ts";
 import { roleWord } from "./roles.ts";
 import { foldText } from "./text.ts";
+import { idOrder } from "./idorder.ts";
 
 interface TermsFile {
   clergy: Record<string, string[]>;
@@ -420,7 +421,7 @@ function rewrite(tree: Tree, items: NameRewrite[], from: "before" | "after"): { 
   const done: NameRewrite[] = [];
   let left = 0;
   const ownerOf = new Map<string, Person | Family>();
-  for (const o of owners(tree)) for (const e of o.events) ownerOf.set(e.id, o);
+  for (const o of owners(tree)) for (const e of o.events) if (tree.factOwners(e.id).length === 1) ownerOf.set(e.id, o); // two of one number: neither (K079)
   for (const it of items) {
     // the fact where it is now (a merge may have moved it)
     const was = ownerOf.get(it.event);
@@ -454,7 +455,7 @@ export function applyNameRewrites(tree: Tree, items: NameRewrite[], version: str
   tree.putMany(
     records,
     [{ rel: PARTICIPANT_NAMES_FILE, content: fileContent(file) }],
-    { op: "participant.fix", targets: records.map((r) => r.id).sort(), summary: `participant names set apart from their notes: ${done.length} in ${records.length} records (fix participant-names)` },
+    { op: "participant.fix", targets: records.map((r) => r.id).sort(idOrder), summary: `participant names set apart from their notes: ${done.length} in ${records.length} records (fix participant-names)` },
     config,
   );
   return { changed: done.length, records: records.length, left };
@@ -477,7 +478,7 @@ export function undoNameRewrites(tree: Tree, config?: (c: TreeConfig) => void): 
   tree.putMany(
     records,
     [{ rel: PARTICIPANT_NAMES_FILE, content: fileContent({ v: 1, runs: [] }) }],
-    { op: "participant.unfix", targets: records.map((r) => r.id).sort(), summary: `participant names put back as they were: ${done.length} in ${records.length} records${left ? `, ${left} changed since left` : ""} (fix participant-names undone)` },
+    { op: "participant.unfix", targets: records.map((r) => r.id).sort(idOrder), summary: `participant names put back as they were: ${done.length} in ${records.length} records${left ? `, ${left} changed since left` : ""} (fix participant-names undone)` },
     config,
   );
   return { restored: done.length, records: records.length, left };

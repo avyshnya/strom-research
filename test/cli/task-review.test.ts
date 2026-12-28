@@ -20,19 +20,21 @@ const AGENT = { env: { AI_AGENT: "1" } };
  */
 async function world(): Promise<World> {
   const w = new World();
-  await w.withTree();
-  await w.ok(["research", "new", "Předci Josefa", "--new-person", "Josef /Lhoták/", "--sex", "M"]); // P1
-  await w.ok(["person", "add", "Václav /Lhoták/", "--sex", "M"]); // P2
-  await w.ok(["person", "add", "Marie /Lhotová/", "--sex", "F"]); // P3
-  await w.ok(["person", "add", "Anna /Lhotová/", "--sex", "F"]); // P4
-  await w.ok(["family", "add", "--partner", "P2", "--partner", "P3"]); // F1
-  await w.ok(["family", "add", "--partner", "P1", "--child", "P4"]); // F2: Anna is Josef's daughter
-  await w.ok(["hypothesis", "add", "Čí syn je Josef?", "--about", "P1", "--variant", "A: syn Václava a Marie", "--variant", "B: z jiné rodiny"]); // H1
-  await w.ok(["hypothesis", "link", "H1", "A", "--child", "P1", "--of", "F1"]);
-  for (const t of await openTasks(w)) await w.ok(["task", "drop", t.id, "--reason", "test"]);
-  await w.ok(["task", "add", "Sňatek Václava", "--level", "locate", "--where", "farnost Lhota", "--why", "rodiče Josefa", "--done-when", "zápis", "--about", "P2"]);
-  await w.ok(["task", "add", "Křest Josefa u Marie", "--level", "locate", "--where", "farnost Lhota", "--why", "matka", "--done-when", "zápis", "--about", "P1", "--about", "P3"]);
-  await w.ok(["task", "add", "Úmrtí Anny", "--level", "locate", "--where", "farnost Lhota", "--why", "jiná větev", "--done-when", "zápis", "--about", "P4"]);
+  await w.ready("world", async () => {
+    await w.withTree();
+    await w.ok(["research", "new", "Předci Josefa", "--new-person", "Josef /Lhoták/", "--sex", "M"]); // P1
+    await w.ok(["person", "add", "Václav /Lhoták/", "--sex", "M"]); // P2
+    await w.ok(["person", "add", "Marie /Lhotová/", "--sex", "F"]); // P3
+    await w.ok(["person", "add", "Anna /Lhotová/", "--sex", "F"]); // P4
+    await w.ok(["family", "add", "--partner", "P2", "--partner", "P3"]); // F1
+    await w.ok(["family", "add", "--partner", "P1", "--child", "P4"]); // F2: Anna is Josef's daughter
+    await w.ok(["hypothesis", "add", "Čí syn je Josef?", "--about", "P1", "--variant", "A: syn Václava a Marie", "--variant", "B: z jiné rodiny"]); // H1
+    await w.ok(["hypothesis", "link", "H1", "A", "--child", "P1", "--of", "F1"]);
+    for (const t of await openTasks(w)) await w.ok(["task", "drop", t.id, "--reason", "test"]);
+    await w.ok(["task", "add", "Sňatek Václava", "--level", "locate", "--where", "farnost Lhota", "--why", "rodiče Josefa", "--done-when", "zápis", "--about", "P2"]);
+    await w.ok(["task", "add", "Křest Josefa u Marie", "--level", "locate", "--where", "farnost Lhota", "--why", "matka", "--done-when", "zápis", "--about", "P1", "--about", "P3"]);
+    await w.ok(["task", "add", "Úmrtí Anny", "--level", "locate", "--where", "farnost Lhota", "--why", "jiná větev", "--done-when", "zápis", "--about", "P4"]);
+  });
   return w;
 }
 
@@ -115,6 +117,37 @@ test("the agent proposes, the person decides: keep, drop, apply and undo; an age
     assert.ok(task(w, t2!).reviewKept?.includes("hypothesis:H0001:B"));
   } finally {
     w.cleanup();
+  }
+});
+
+test("a new wording over the limit of one note is taken whole, at once with the others, its brief gives it whole, the undo as before", opts, async () => {
+  // no space to cut at, a character of two halves just where a part ends; sentences; one over the limit
+  const emoji = `x${"🌳".repeat(1999)}`;
+  const long = "Projít matriku farnosti Lhota a hledat Václava. ".repeat(42).trim().slice(0, 1990) + " konec 🌳";
+  for (const text of [`${"a".repeat(500)}b`, long, emoji]) {
+    const w = await world();
+    try {
+      const [t1] = ids(w, "Sňatek Václava");
+      const [t2] = ids(w, "Křest Josefa");
+      await w.ok(["hypothesis", "decide", "H1", "--variant", "B", "--decision", "zápis jmenuje jiné rodiče"]);
+      await w.ok(["task", "review", t1!, "--propose", "reword", "--why", "jinak", "--text", text], AGENT);
+      await w.ok(["task", "review", t2!, "--propose", "keep", "--why", "zůstává"], AGENT);
+      const { updated: _u, ...before } = task(w, t1!);
+      const applied = (await w.ok(["task", "review", "--apply", "--json"])).json;
+      assert.deepEqual(applied.done.map((d: { task: string; did: string }) => [d.task, d.did]).sort(), [[t1, "reworded"], [t2, "kept"]].sort());
+      const notes = task(w, t1!).notes.slice(before.notes.length).map((n) => n.text);
+      assert.ok(notes.length > 1 && notes.every((n) => n.length <= 500 && !/\p{Surrogate}/u.test(n)));
+      const flat = (x: string) => x.replace(/\s+/gu, "");
+      assert.equal(flat(notes.map((n) => n.replace(/^\(\d+\/\d+\) /u, "")).join("")), flat(text));
+      const show = (await w.ok(["task", "show", t1!])).out;
+      const brief = (await w.ok(["brief", t1!])).out;
+      for (const n of notes) assert.ok(show.includes(n) && brief.includes(n), n.slice(0, 20));
+      await w.ok(["task", "review", "--undo", applied.undo]);
+      const { updated: _v, ...after } = task(w, t1!);
+      assert.deepEqual(after, before);
+    } finally {
+      w.cleanup();
+    }
   }
 });
 

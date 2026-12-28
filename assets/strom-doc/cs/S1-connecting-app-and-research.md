@@ -354,7 +354,14 @@ ukáže v přepínači stromů.
 - **Ovládání:** aplikace: přepínač stromů; panel výzkumu, řádek **Jinde**
 - **Platí od:** aplikace 3.13.1
 
-<!-- zdroj: app:src/research-others.ts ResearchTreeKind, OTHER_BRIDGES_TIMINGS · src/ui/research-others-ui.ts · strings.ts researchOthers.otherTreeLabel, researchOthers.offReconnect · CHANGELOG.cs.md 3.13.1 -->
+<!-- zdroj: research:aa9c7c45 src/cli/context.ts follow, src/cli/menu.ts goTo, src/commands/trees.ts stillHere, pack.ts · app:src/research-others.ts ResearchTreeKind, OTHER_BRIDGES_TIMINGS · src/ui/research-others-ui.ts · strings.ts researchOthers.otherTreeLabel, researchOthers.offReconnect · CHANGELOG.cs.md 3.13.1 -->
+- **Výzkum novější než 1.45.0, terminál:**
+  - nabídka `strom` i chat z ní pokračují ve stromu, který se v nabídce založil, zvolil, přesunul nebo rozbalil, ať se
+    `strom` spustil z jakékoli složky. Nabídka otevřená přímo pro jeden strom (`--tree`, `STROM_TREE`) u něj zůstane
+    a řekne to;
+  - příkaz pracuje se stromem podle `--tree`, pak `STROM_TREE`, pak složky, ve které se spustil, a teprve pak podle
+    volby `strom trees use`. Když ve složce platí jiný strom než zvolený, založený nebo rozbalený, `strom trees use`,
+    `strom init` a `strom unpack` to řeknou a uvedou, jak pracovat na tom druhém.
 
 <a id="S1.8"></a>
 ## S1.8 Data zůstávají na počítači
@@ -421,7 +428,7 @@ stromu z výzkumu je strom bez výzkumu. Nic do výzkumu neposílá: sama, tlač
   dosavadní strom po **Otevřít jako kopii** u stromu z výzkumu (nový strom z výzkumu bere jeho aktualizace, strom
   se změnami zůstane, jak je, jako kopie; [S1.2](#S1.2)), druhé načtení souboru JSON téhož výzkumu, sloučení
   do nového stromu ([A8.10](A8-merging-trees.md#A8.10)) a stromy obnovené ze zálohy všech stromů jako nové.
-- **Jak se kopie ukáže:** ve Správě stromů a v kroku 1 průvodce sloučením „kopie stromu „{název}“ · bez výzkumu“,
+- **Jak se kopie ukáže:** ve Správě stromů a v prvním kroku průvodce sloučením „kopie stromu „{název}“ · bez výzkumu“,
   s vypnutým přepínačem **Výzkum zapnutý**. Akce výzkumu nemá; ⋯ nabízí jen **Zapnout výzkum…**.
 - **Poslat změny z výzkumu:** odkaz, kterým si výzkum o úpravy řekne, pošle vždy jen strom, který k výzkumu patří.
   Dotaz, který strom poslat, už není.

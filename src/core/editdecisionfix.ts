@@ -9,10 +9,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isEditConflict } from "./conflicts.ts";
+import { isEditConflict, sideTaken } from "./conflicts.ts";
 import { NOTE_MAX, type Conflict, type Note, type TreeConfig } from "./model.ts";
 import { phrase } from "./phrases.ts";
 import { now, type Tree } from "./tree.ts";
+import { idOrder } from "./idorder.ts";
 
 /** Where the fix keeps what it changed, for its undo (sealed like the rest of quality/; travels with the research). */
 export const EDIT_DECISIONS_FILE = "quality/edit-decisions.json";
@@ -66,12 +67,12 @@ export function editDecisionFixes(tree: Tree): EditDecisionFindings {
   const conflicts = tree
     .list<Conflict>("conflict")
     .filter((c) => c.state === "resolved" && !c.retracted && c.decidedBy === "agent" && !c.leftToAgent && c.decidedIn !== "app" && isEditConflict(c))
-    .sort((a, b) => (a.decidedAt ?? "").localeCompare(b.decidedAt ?? "") || a.id.localeCompare(b.id));
+    .sort((a, b) => (a.decidedAt ?? "").localeCompare(b.decidedAt ?? "") || idOrder(a.id, b.id));
   for (const c of conflicts) {
     const said = { conflict: c.id, subject: [...c.subject], title: c.title };
     // the user's value taken: the fact holds it already — the user's word stands (opened again, deciding for the
     // research would leave the fact as the user's)
-    if (c.taken === "user") out.left.push({ ...said, why: "user" });
+    if (sideTaken(c) === "user") out.left.push({ ...said, why: "user" });
     // decided again after the user's own decision, on a source it did not weigh: allowed then and now
     else if (c.notes.some((n) => n.text.startsWith(AGAIN_AFTER_USER))) out.left.push({ ...said, why: "again" });
     else
@@ -147,7 +148,7 @@ export function applyEditDecisions(tree: Tree, items: EditDecisionFix[], version
   tree.putMany(
     records,
     [{ rel: EDIT_DECISIONS_FILE, content: fileContent(file) }],
-    { op: "editdecision.fix", targets: records.map((r) => r.id).sort(), summary: `disagreements of the user's own edit an agent decided opened again for the user: ${done.length} in ${records.length} records (fix edit-decisions)` },
+    { op: "editdecision.fix", targets: records.map((r) => r.id).sort(idOrder), summary: `disagreements of the user's own edit an agent decided opened again for the user: ${done.length} in ${records.length} records (fix edit-decisions)` },
     config,
   );
   return { changed: done.length, records: records.length, left };
@@ -191,7 +192,7 @@ export function undoEditDecisions(tree: Tree, config?: (c: TreeConfig) => void):
   tree.putMany(
     records,
     [{ rel: EDIT_DECISIONS_FILE, content: fileContent({ v: 1, runs: [] }) }],
-    { op: "editdecision.unfix", targets: records.map((r) => r.id).sort(), summary: `disagreements of the user's own edit closed again as the agent decided them: ${records.length} in ${records.length} records${left ? `, ${left} changed since left` : ""} (fix edit-decisions undone)` },
+    { op: "editdecision.unfix", targets: records.map((r) => r.id).sort(idOrder), summary: `disagreements of the user's own edit closed again as the agent decided them: ${records.length} in ${records.length} records${left ? `, ${left} changed since left` : ""} (fix edit-decisions undone)` },
     config,
   );
   return { restored: records.length, records: records.length, left };

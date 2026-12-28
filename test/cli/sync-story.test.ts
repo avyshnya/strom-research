@@ -31,13 +31,15 @@ const LONG = `Václav převzal statek ve Lhotě po otci.\n\n${"Hospodařil na dv
 /** Lhotákovi: Václav (a story of the research), Ludmila (none), their marriage (none). */
 async function setUp(): Promise<World> {
   const w = new World();
-  await w.withTree("Lhotákovi");
-  await w.ok(["lang", "cs"]);
-  await w.ok(["person", "add", "Václav /Lhoták/", "--sex", "M"], PERSON); // P0001
-  await w.ok(["event", "add", "P0001", "BIRT", "--date", "1871", "--place", "Lhota"], PERSON); // E0001
-  await w.ok(["story", "set", "P0001", "--title", "Statek ve Lhotě", "--text", LONG, "--fact", "E0001"], PERSON);
-  await w.ok(["person", "add", "Ludmila /Lhotáková/", "--sex", "F"], PERSON); // P0002
-  await w.ok(["family", "add", "--partner", "P0001", "--partner", "P0002"], PERSON); // F0001
+  await w.ready("setUp", async () => {
+    await w.withTree("Lhotákovi");
+    await w.ok(["lang", "cs"]);
+    await w.ok(["person", "add", "Václav /Lhoták/", "--sex", "M"], PERSON); // P0001
+    await w.ok(["event", "add", "P0001", "BIRT", "--date", "1871", "--place", "Lhota"], PERSON); // E0001
+    await w.ok(["story", "set", "P0001", "--title", "Statek ve Lhotě", "--text", LONG, "--fact", "E0001"], PERSON);
+    await w.ok(["person", "add", "Ludmila /Lhotáková/", "--sex", "F"], PERSON); // P0002
+    await w.ok(["family", "add", "--partner", "P0001", "--partner", "P0002"], PERSON); // F0001
+  });
   return w;
 }
 
@@ -211,7 +213,7 @@ test("changed on both sides, or no state the file stands on: the user's to pick,
   }
 });
 
-test("a story taken off in the app: kept apart with the reason (as given); changed by the research since: only said with strom story retract", opts, async () => {
+test("a story taken off in the app: kept apart with the reason (as given); changed by the research since: asked about, off on the person's word", opts, async () => {
   const w = await setUp();
   try {
     await w.ok(["story", "set", "F0001", "--text", "Svatba ve Lhotě.", "--fact", "E0001"], PERSON);
@@ -225,17 +227,15 @@ test("a story taken off in the app: kept apart with the reason (as given); chang
     assert.equal(p.story, undefined);
     assert.match(p.retractedStories![0]!.retracted.reason, /odebráno v aplikaci Strom/u);
     assert.ok(!appFile(w).split(/\n(?=0 )/u).find((r) => r.split("\n").includes("1 REFN P0001"))!.includes("_STORY"), "not exported again");
-    // the couple's story changed by the research since the app was given it, taken off there: said, kept
+    // the couple's story changed by the research since the app was given it, taken off there: asked, kept till decided
     await w.ok(["story", "set", "F0001", "--text", "Svatba ve Lhotě v zimě 1895.", "--fact", "E0001"], PERSON);
     const off = send(w, "off2.ged", withStory(given, "F0001", null));
     const plan2 = await w.ok(["sync", off, "--json"]);
     const said = stories(plan2.json.changes).filter((c) => c.family === "F0001");
-    assert.deepEqual(said.map((c) => [c.kind, c.action, c.code]), [["story.gone", "report", "gone"]], JSON.stringify(plan2.json.changes));
-    const text = (await w.ok(["sync", off])).out;
-    assert.match(text, /^ {2}strom story retract F0001 --reason "odstraněno v aplikaci Strom"$/mu, text);
-    await w.ok(["sync", off, "--apply"], PERSON);
+    assert.deepEqual(said.map((c) => [c.kind, c.action, c.code]), [["story.gone", "conflict", undefined]], JSON.stringify(plan2.json.changes));
+    const done = (await w.ok(["sync", off, "--apply", "--json"], PERSON)).json;
     assert.equal(open(w).get<Family>("F0001")!.story!.text, "Svatba ve Lhotě v zimě 1895.");
-    await w.ok(["story", "retract", "F0001", "--reason", "odebráno v aplikaci Strom"], PERSON);
+    await w.ok(["conflict", "resolve", done.conflicts[0].id, "--take", "user", "--reasoning", "omyl"], PERSON);
     assert.equal(open(w).get<Family>("F0001")!.story, undefined);
   } finally {
     w.cleanup();

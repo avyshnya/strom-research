@@ -5,6 +5,168 @@
 Die Änderungen jeder Version in Kürze. Die vollständigen Hinweise und die Installationszeilen stehen bei
 [GitHub Releases](https://github.com/ACiDekCZ/strom-research/releases) (auf Englisch).
 
+## 1.47.0
+
+*28.12.2026 · gehört zur Strom-App 3.42.0.*
+
+- **Änderungen aus der Strom-App:** Eine in der App vorgenommene Änderung gilt sofort, auch wenn ein Eintrag die Angabe
+  belegt; die frühere Angabe bleibt mit ihrer Quelle aufbewahrt und lässt sich zurückholen. Eine Frage bleibt dort, wo
+  die Forschung die Angabe inzwischen geändert hat (nach `strom config set sync.edits user` gilt die Änderung auch
+  dort), bei einer gelöschten Angabe, die ein Eintrag belegt, und wo sich nicht erkennen lässt, ob ein Teil einer Angabe
+  entfernt wurde. Ältere Fragen, die heute mit Sicherheit nicht mehr entstünden, schließen sich beim ersten Start nach
+  einer Sicherung von selbst; `strom fixes undo app-edits` holt sie zurück. Fehlen in der Datei der App auf einmal über
+  zehn Personen und über ein Zehntel des Stammbaums, gibt es eine Frage zu allen, und vor der Antwort wird nichts
+  entfernt (`strom sync missing`). Der Name, den ein Mensch einer Stammlinie in der App (ab 3.42.0) gegeben hat, bleibt
+  in der Forschung erhalten und kommt auch auf einem anderen Gerät in die App; in einer übergebenen Aufgabe steht er
+  nie. Die Beschreibung eines benannten Ereignisses und eines Militärdienstes geht jetzt in der Notiz des Ereignisses an
+  die App. Der Wert, den ein Mensch gewählt hat, bleibt auch nach dem nächsten Laden der erste. Listen von Häusern und
+  Dateien aus der App werden aufbewahrt und unverändert zurückgegeben (`strom list` zeigt sie). Beim Zusammenführen
+  bleibt die Quelle einer Angabe, die beide Personen haben, bei ihr. Das Senden scheitert nicht mehr, wenn eine Frage zu
+  einer gelöschten Angabe wartet und deren Person in der App inzwischen zusammengeführt oder gelöscht wurde, und
+  Geschwister in einer Familie ohne bekannte Eltern ziehen alle um, sobald ihre Eltern ergänzt sind. Was in der App
+  hinzugefügt, geändert oder entfernt und wieder zurückgenommen wurde, während die Forschung noch schrieb, bleibt nicht
+  mehr in ihr stehen.
+- **Aufgaben an eine andere Person oder einen anderen Computer übergeben, und zurück:** `strom task hand T0002 --to
+  "Maria"` schreibt eine Aufgabe in eine Datei, mit den Personen, Quellen und Bildern, die sie braucht (`--own
+  "notebook"` für einen eigenen Computer); auch mehrere Aufgaben oder eine ganze Linie gehen in einer Datei (`strom task
+  hand T0002 T0005` oder `strom task hand G0003`). Zuerst kommt eine Vorschau: was mitgeht, was hier bleibt und wo noch
+  jemand Lebendes genannt sein kann. Auf der anderen Seite wird zuerst strom aktualisiert (`strom update`), dann öffnet
+  `strom unpack` die Datei als kleine eigene Forschung, und `strom task return` schreibt das Ergebnis in eine Datei zum
+  Zurückschicken; von mehreren Aufgaben kann Fertiges jederzeit zurückgehen. `strom task accept` zeigt vor dem
+  Schreiben, was das Ergebnis bringt: Was vom Hiesigen abweicht, wartet auf eine Entscheidung, nur Änderungen vom
+  eigenen Computer kommen sofort, und nichts wird gelöscht. `strom task undo` nimmt die ganze Übernahme zurück; danach
+  ist die Forschung in der Strom-App neu zu laden, bevor dort etwas bearbeitet wird. Bis das Ergebnis kommt, arbeitet
+  hier niemand an der Aufgabe (`strom task hand T0002 --back` holt sie zurück). Ein Agent kann ein Ergebnis zuerst
+  prüfen (`--review`): Er vergleicht es mit der Forschung und den Scans und schlägt zu jedem Punkt eine Antwort mit
+  Begründung vor. *Wer entscheidet über Ergebnisse übergebener Aufgaben* wird für den eigenen Computer und für eine
+  andere Person getrennt eingestellt: der Mensch, solange nicht die KI gewählt ist, im Terminal oder für eine einzelne
+  Forschung in der Strom-App auf dem Computer mit der Forschung (ab 3.42.0). strom schreibt dann nur, wobei der Agent
+  sicher ist, und der Rest wartet; ob eine Person aus dem Ergebnis eines anderen Menschen schon im Stammbaum steht,
+  entscheidet immer der Mensch. Die Strom-App (ab 3.42.0) auf diesem Computer kann all das ohne Terminal, mit einer oder
+  mehreren Aufgaben, und ein Ergebnis lässt sich auch auf einem gekoppelten Telefon oder Tablet übernehmen. Angabe,
+  Quelle und Suche nennen ihre Herkunft nur in der App.
+- **Lebende sind auch in den Texten der Verstorbenen geschützt:** In einer GEDCOM-Datei zum Weitergeben (`strom export
+  gedcom --living`) und in einer an eine andere Person übergebenen Aufgabe schreiben Notizen, Geschichten, Zeugen und
+  Quellen sie genauso wie ihr eigener Datensatz; bisher blieben dort die vollen Namen stehen. Erkannt werden sie auch
+  in einer Aufzählung („Jiří und Kateřina Lhoták“), unter dem Nachnamen des Partners und an einem Vornamen in einer
+  anderen Sprache. Eine Koseform wird nur erkannt, wenn sie bei der Person eingetragen ist, und ein Vorname allein
+  bleibt stehen.
+- **Aufgaben: zuerst die Linien, und über die erneute Prüfung entscheidet der Agent:** Aufgaben außerhalb der Linien
+  stehen unter „Was wartet“ nach der Arbeit an den Linien, mit dem Grund aus der Warteschlange, und werden getrennt
+  gezählt („Wartet: 5 + 2 außerhalb der Linien“). Hauptperson des Stammbaums ist jetzt die Person, zu der die meisten
+  Linien führen; eine Linie außerhalb der Familie ändert sie nicht mehr, und wenn sie wechselt, sagt strom es einmal,
+  mit dem Befehl, der die neue dauerhaft behält, und dem, der die vorherige zurückholt. Hat eine Änderung im Stammbaum
+  einer Aufgabe vielleicht den Sinn genommen, behält, formuliert um, verwirft oder führt der Agent sie jetzt selbst
+  zusammen, mit Begründung, und jede solche Entscheidung lässt sich zurücknehmen, in `strom task list --review` und in
+  der Strom-App. Der Mensch entscheidet weiter über eigene Aufgaben, über die, bei denen der Agent unsicher ist, und
+  über bereits wartende Vorschläge. *Wer entscheidet Hypothesen und Aufgaben zur erneuten Prüfung* ist eine Einstellung:
+  **Eine frühere Wahl für die Hypothesen gilt jetzt auch für die Aufgaben**; nach `strom config set hypotheses.decide
+  person` entscheidet beides der Mensch, und der Agent lässt sich auch in der Strom-App auf dem Computer mit der
+  Forschung wieder wählen (ab 3.42.0). `strom run` prüft auch eine oder zwei solche Aufgaben, sobald die Warteschlange
+  sonst leer ist, und die Markierung verschwindet, wenn die Person wieder im Stammbaum oder die Frage wieder offen ist.
+- **Ein zweiter Leser der Scans:** Ein anderer Agent oder ein anderes Modell liest die Bilder ein zweites Mal, blind,
+  und strom vergleicht beide Lesungen bei den Wörtern und Daten, auf denen die Angaben beruhen; wo sie abweichen,
+  zeigt es beide und wie der Widerspruch eingetragen wird. Entweder jeden Eintrag, aus dem eine Angabe geschrieben
+  wird (`always`), oder nur dort, wo die erste Lesung einen Zweifel lässt (`smart`: weniger Lesungen, aber nicht jeder
+  Fehler wird gefunden). Standardmäßig aus; einschalten kann ihn nur ein Mensch, mit `strom agents second`, in der
+  Einrichtung oder in der Strom-App, denn er arbeitet auf das Abonnement oder Guthaben seines Kontos. `strom readings`
+  sagt, wer welches Bild gelesen hat, und `strom readings again` legt Aufgaben für die Einträge an, die nur ein Leser
+  gelesen hat.
+- **Viele Dateien auf einmal und von Hand gespeicherte Dateien:** In der Strom-App gemeinsam angenommene Vorschläge
+  einer Sortierung werden in einem Schritt gespeichert, in Sekunden statt Minuten; eine Datei, die sich nicht speichern
+  lässt, nennt den Grund, und die anderen werden gespeichert (im Terminal `strom input save`). `strom task manual`
+  listet die Aufgaben auf, die auf eine von einer Website gespeicherte Datei warten: Link, Ordner, Bildnummern und was
+  schon gespeichert ist; `--all` zeigt auch die übrigen wartenden Aufgaben. Eine Lesung eines Fotos kann jetzt Titel,
+  Datum und Verknüpfungen und zugleich die Rahmen der Personen und Häuser darauf vorschlagen (`strom material sort
+  --what data,regions`). Ist *Rahmen für Personen und Häuser auf Fotos vorgeschlagen* eingeschaltet, erledigt der Agent
+  beides in der Aufgabe, die neue Dateien sortiert, mit höchstens 12 Dateien, statt in einer zweiten Aufgabe zu
+  denselben Fotos. Rahmen bleiben Vorschläge, bis ein Mensch sie annimmt, und eine Person wird nur danach
+  vorgeschlagen, wen das Foto betrifft, nie nach dem Gesicht. Rückgängig stellt die Datei wieder her, wie sie war, und
+  was seither von Hand geändert wurde, bleibt.
+- **Weniger Fragen: Archive und selbstständige Arbeit:** Zu einem Archiv, über das niemand entschieden hat, fragt strom
+  nicht mehr vorab: Es geht auf dem Standardweg dorthin (langsam, über den Browser des Agenten oder von Hand) und sagt
+  das. Halten die Regeln des Archivs oder seine Prüfung, ob ein Mensch am Computer sitzt, den langsamen Weg auf, macht
+  strom von selbst über den Browser weiter. Kann nur ein Mensch helfen (einen Browser verbinden, sich anmelden, die
+  Prüfung beantworten, Downloads erlauben), wartet eine einzige Frage zum Archiv, und seine Aufgaben kommen danach
+  zurück. Zu einem Archiv, bei dem es nur von Hand geht, wird nicht gefragt, und ein Archiv, das strom abgewiesen hat,
+  wird in Ruhe gelassen. Frühere Entscheidungen gelten weiter; mit `strom config set archive.way ask` wird wie bisher
+  zu jedem Archiv gefragt, mit `manual` bleibt bei allen das Speichern von Hand. Der Weg zu einem Archiv lässt sich
+  auch in der Strom-App (ab 3.42.0) einstellen, für ein Archiv oder für alle, über die niemand entschieden hat; daneben
+  steht, was das Archiv selbst sagt und wie viele Aufgaben darauf warten. Telefon und Tablet können ihn nur strenger
+  machen. Für ein Archiv, in dem es nur von Hand geht, werden `strom allow archive <host> --way slow` und `--way
+  browser` jetzt abgelehnt. `strom config set run.gate off` schaltet die Bedingung der selbstständigen Arbeit dauerhaft
+  aus: Aus der Strom-App gestartete Arbeit beginnt sofort, und nichts überwacht den Verbrauch des Agenten. Festlegen
+  kann das nur ein Mensch im Terminal. Mehr gleichzeitige Läufe eines Stammbaums lassen sich über einen Link der App
+  erlauben, der im Terminal fragt; ein Telefon oder ein Agent erhöht die Zahl nie.
+- **Kleinere Korrekturen:** `strom house funds` findet die Archivbestände einer Gemeinde wieder, unter der neuen Adresse
+  des nationalen Archivkatalogs (archiv.gov.cz), und sagt, wenn der Katalog keine Liste liefert, statt zu behaupten,
+  kein Bestand nenne die Gemeinde; Ein Agent, der Scans liest oder ein Ergebnis prüft, endet mit dem strom, das ihn
+  gestartet hat, auch wenn dessen Terminal geschlossen wird; `strom doctor` ist für den Menschen, und ein Agent in einer
+  Sitzung erfährt das sofort; `strom app --live` sagt erst dann, dass die Strom-App der Forschung folgt, wenn sie sich
+  wirklich verbunden hat, und `strom live` zeigt, wann sich die App zuletzt gemeldet hat; die Brücke zur Strom-App
+  belastet bei einer großen Forschung den Prozessor weniger, antwortet der App früher und wird wieder gestartet, wenn
+  sie gleich nach dem Start endet; Codex als Leser der Scans wird das Schreiben seines Berichts nicht mehr verweigert;
+  lehnt der Dienst des zweiten Lesers dessen Modell ab, sagt strom es; auf ein langsames Archiv wird gewartet, solange
+  es sendet, und ein abgeschnittenes Bild wird noch einmal angefordert; eine Prüfung von `strom doctor`, die
+  fehlschlägt, wird gemeldet und die anderen laufen weiter; Listen behalten die Reihenfolge ihrer Nummern auch über
+  9999; unter macOS erkennt strom einen Ordner mit Akzenten im Namen auch dann, wenn das System keine Sprache vorgibt;
+  `strom ask` fragt nicht mehr, ob dem Ordner mit dem Code von strom vertraut wird: Der Agent darf ihn nur lesen;
+  Ausschnitte der Scans über 2 GB werden auch während der Arbeit von Agenten aufgeräumt, und ein wieder benötigter wird
+  neu erstellt; ein gewähltes Terminal, das nicht antwortet, wird noch einmal versucht; das Menü sagt einmal in sieben
+  Tagen, wie viel Speicherplatz sich freigeben lässt, nicht bei jedem Öffnen (unter *Einstellungen → Wartung* steht es
+  immer).
+
+## 1.46.0
+
+*24.12.2026 · gehört zur Strom-App 3.41.0.*
+
+- **In der Strom-App gelöscht:** was in der Strom-App gelöscht wird (eine Angabe, eine Person, ein Kind oder
+  Partner eines Paares, ein Pate oder Zeuge, ein Kontakt, ein Titel, die Stelle in der Quelle, das Datum einer
+  Datei, eine Angabe zu einem Haus, die Lage eines Ortes), wird auch in der Forschung zurückgezogen, und die
+  Historie bleibt erhalten. Was ein Eintrag belegt, was die Forschung inzwischen geändert hat oder was das Fenster
+  vielleicht nie hatte, wird unter „Was wartet“ gefragt, ebenso jede gelöschte Abschrift, Seite oder Quellenangabe.
+  Alles lässt sich zurücknehmen; in der App zusammengeführte Personen gelten nicht als gelöscht. Mit einer Person,
+  die einen Partner und mit ihm keine Kinder hatte, werden auch Heirat und Scheidung zurückgezogen; belegt sie ein
+  Eintrag, fragt die Forschung zuerst. Eine Quelle, die nichts zitiert, bleibt in der Forschung, und strom sagt es.
+- **Früher gelöscht:** was in der Strom-App vor dieser Version gelöscht und in der Forschung nur vermerkt wurde,
+  steht vollständig unter „Was wartet“: ausgewählte Angaben zurückziehen oder alle behalten (`strom sync deleted`,
+  auch aus der Strom-App); die Entscheidung lässt sich rückgängig machen.
+- **Mit Rückgängig zurückgeholt:** was in der Strom-App gelöscht, gesendet und dann zurückgeholt wird, kommt auch
+  in die Forschung zurück: Notizen, Namen und ganze Personen mit ihrer Familie. Die Frage zur Löschung schließt
+  sich dann von selbst. Zurück kommt genau dasselbe: dieselben Geburten, Heiraten, Quellen, Notizen, Namen, Listen
+  und die Reihenfolge der Kinder. Eine Frage, die für eine Seite, dann mit Worten und dann für die andere Seite
+  entschieden wird, bringt alles zurück oder sagt, warum es nicht geht. Auch eine von einem Namen oder Paar
+  entfernte Quelle kommt zurück, selbst wenn ein Ereignis dieselbe Quelle zitiert.
+- **Zwei Fenster eines Baums:** ein älteres Fenster der Strom-App überschreibt einen neueren Wert nicht mehr ohne
+  Rückfrage, beide Werte warten auf die Entscheidung; was ein Fenster hinzugefügt und das andere nie geladen hat,
+  wird nicht zurückgezogen, und eine in einem Browser entfernte Datei kommt nicht mehr aus einem anderen zurück.
+  Was gelöscht und bestätigt wurde, kommt nicht mehr aus einem anderen Browser zurück, der es nur von früher hat.
+- **Änderungen aus der Strom-App:** Text, der am Ende einer langen Notiz ergänzt wird, kommt in der Forschung an,
+  und ein neues Ereignis bringt seine Notiz mit (Bestattung, Exhumierung). Eine Änderung, die ein Senden ausließ,
+  wird mit dem nächsten erneut versucht. Eine geänderte oder entfernte Einzelheit erreicht das richtige Ereignis:
+  eine von zwei Bestattungen, einen Militärdienst, die Taufe eines Erwachsenen. Das Senden eines unveränderten
+  Baums fügt einer Quelle, die nur ein Paar oder ein Name zitiert, keine Notiz mehr hinzu und fragt nicht nach
+  Angaben, die die App in anderer Form führt, etwa dem Ruhestand. Zwei Ereignisse einer Art (zwei Bestattungen,
+  zwei Wohnorte) behalten jeweils ihren Tag, Ort, ihr Haus und ihre Quellen, auch wenn ihre Tage vertauscht werden
+  oder eines von zwei gleichen gelöscht wird. Ein Ereignis, das neben einem geänderten oder gelöschten derselben
+  Art hinzugefügt wird, wird immer übernommen, ebenso eine Notiz zu einem Beruf. Ein Ereignis, das gelöscht und
+  genauso wieder eingetragen wird, kommt zurück, wie es war, und das Zusammenführen zweier Einträge einer Person
+  schreibt ihr gleiches Ereignis nicht mehr doppelt. Eine große Forschung übernimmt Änderungen mehr als doppelt so
+  schnell.
+- **Ein Lauf, der weitergeht:** `strom run` geht weiter, wenn sich der Auftrag einer Aufgabe nicht vorbereiten
+  lässt: die Aufgabe wird mit dem Grund zurückgestellt und die nächste genommen; nach drei in Folge endet der Lauf,
+  und diese Aufgaben kehren in die Warteschlange zurück. Eine Erzählung über einen Widerspruch oder eine Hypothese
+  hält den Lauf nicht mehr an, wenn die Geschichte der Orte eingeschaltet ist.
+- **Zwei Angaben mit einer Nummer:** die Nummer einer Angabe gehört nur zu einer Angabe, auch nach einem
+  unterbrochenen Schreibvorgang; eine Forschung, die ein solches Paar schon hat, berichtigt `strom fixes run
+  fact-numbers`, und beide Angaben behalten ihre Quellen.
+- **Wechsel des Stammbaums:** Menü und Gespräch gehen in dem Stammbaum weiter, der im Menü angelegt oder gewählt
+  wurde, auch wenn strom im Ordner eines anderen Stammbaums gestartet wurde; `strom trees use` sagt, wenn im Ordner
+  weiter dessen Stammbaum gilt. Korrektur: `strom fixes undo image-pages` stellt auch nach zwei Runden die erste
+  Adresse wieder her. Die Übernahme eines neuen Wortlauts einer Aufgabe mit mehr als 500 Zeichen schlägt nicht mehr
+  fehl: der ganze Text bleibt erhalten. `strom doctor` bricht nicht mehr ab, wenn bei einem Namen noch offen ist,
+  wie sicher er ist, und zwei zusammengeführte Personen behalten, wie sicher ihr gleicher Name ist.
+
 ## 1.45.0
 
 *22.12.2026 · gehört zur Strom-App 3.40.0.*

@@ -376,7 +376,14 @@ shows their state in the tree switcher.
 - **Controls:** app: the tree switcher; the research panel, row **Elsewhere**
 - **Since:** app 3.13.1
 
-<!-- zdroj: app:src/research-others.ts ResearchTreeKind, OTHER_BRIDGES_TIMINGS · src/ui/research-others-ui.ts · strings.ts researchOthers.otherTreeLabel, researchOthers.offReconnect · CHANGELOG.cs.md 3.13.1 -->
+<!-- zdroj: research:aa9c7c45 src/cli/context.ts follow, src/cli/menu.ts goTo, src/commands/trees.ts stillHere, pack.ts · app:src/research-others.ts ResearchTreeKind, OTHER_BRIDGES_TIMINGS · src/ui/research-others-ui.ts · strings.ts researchOthers.otherTreeLabel, researchOthers.offReconnect · CHANGELOG.cs.md 3.13.1 -->
+- **A research newer than 1.45.0, terminal:**
+  - the menu `strom` and the chat from it go on in the tree that was created, chosen, moved or unpacked in the menu,
+    whatever folder `strom` was started from. A menu opened just for one tree (`--tree`, `STROM_TREE`) stays with it
+    and says so;
+  - a command works with the tree by `--tree`, then `STROM_TREE`, then the folder it was started in, and only then by
+    the choice of `strom trees use`. When a different tree holds in the folder than the one chosen, created or
+    unpacked, `strom trees use`, `strom init` and `strom unpack` say so and tell how to work on the other one.
 
 <a id="S1.8"></a>
 ## S1.8 Data stay on the computer
@@ -448,8 +455,8 @@ button, not with the first write of the files.
   the tree with the changes stays as it is, as a copy; [S1.2](#S1.2)), a second load of the JSON file of the same
   research, a merge into a new tree ([A8.10](A8-merging-trees.md#A8.10)) and trees restored as new ones from the backup
   of all trees.
-- **How a copy shows:** in Manage trees and in step 1 of the merge guide "copy of the tree “{name}” · no research",
-  with the switch **Research on** off. It has no research actions; ⋯ offers only **Turn on research…**.
+- **How a copy shows:** in Manage trees and in the first step of the merge guide "copy of the tree “{name}” · no
+  research", with the switch **Research on** off. It has no research actions; ⋯ offers only **Turn on research…**.
 - **Sending changes from the research:** the link through which the research asks for the changes always sends only
   the tree that belongs to the research. The question which tree to send is gone.
 - **Limits:** a copy of a copy carries the name of that copy. A new tree from a selection and trees from a split are

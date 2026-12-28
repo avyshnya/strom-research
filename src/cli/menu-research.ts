@@ -30,6 +30,7 @@ import { actsAsArchive } from "../core/state.ts";
 import { appHasTree } from "../core/live.ts";
 import { isArchive } from "../core/mode.ts";
 import { BOOK_OF_SCANS, IMAGE_EXT } from "../commands/intake.ts";
+import { idOrder } from "../core/idorder.ts";
 
 export async function addToResearch(ctx: Context, run: Run, lang: string, root: string): Promise<void> {
   const t = translator(lang);
@@ -159,7 +160,7 @@ export async function askPaths(ctx: Context, lang: string, root: string): Promis
     if (ctx.io.answers !== undefined && ctx.io.answers.length === 0) return undefined;
     const answer = (await ctx.ask(t("ui.intake.path"))).trim();
     if (!answer || answer === "0") return undefined;
-    const resolve = (p: string) => path.resolve(ctx.cwd, expandHome(p, ctx.env));
+    const resolve = (p: string) => path.resolve(ctx.startedIn, expandHome(p, ctx.env));
     let paths = droppedPaths(answer).map(resolve);
     // one path with spaces, typed without quotes
     if (paths.some((p) => !fs.existsSync(p)) && fs.existsSync(resolve(answer))) paths = [resolve(answer)];
@@ -352,7 +353,7 @@ async function syncTree(ctx: Context, run: Run, lang: string, root: string): Pro
     if (outOfAnswers(ctx)) return;
     const answer = (await ctx.ask(t(noApp(ctx) ? "ui.sync.path.noapp" : "ui.sync.path"))).trim();
     if (!answer || answer === "0") return;
-    const resolve = (p: string) => path.resolve(ctx.cwd, expandHome(p, ctx.env));
+    const resolve = (p: string) => path.resolve(ctx.startedIn, expandHome(p, ctx.env));
     const dropped = droppedPaths(answer).map(resolve);
     file = [dropped[0], resolve(answer)].find((p): p is string => !!p && fs.existsSync(p) && fs.statSync(p).isFile());
     if (file) break;
@@ -524,7 +525,7 @@ function hypothesesAbout(tree: Tree, person: string): Hypothesis[] {
   return tree
     .list<Hypothesis>("hypothesis")
     .filter((h) => !h.retracted && !h.mergedInto && hypothesisPeople(tree, h).includes(person))
-    .sort((a, b) => rank[a.state] - rank[b.state] || a.id.localeCompare(b.id));
+    .sort((a, b) => rank[a.state] - rank[b.state] || idOrder(a.id, b.id));
 }
 
 /**

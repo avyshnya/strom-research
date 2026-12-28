@@ -378,7 +378,14 @@ pokazuje w przełączniku drzew.
 - **Obsługa:** aplikacja: przełącznik drzew; panel badania, wiersz **Gdzie indziej**
 - **Obowiązuje od:** aplikacja 3.13.1
 
-<!-- zdroj: app:src/research-others.ts ResearchTreeKind, OTHER_BRIDGES_TIMINGS · src/ui/research-others-ui.ts · strings.ts researchOthers.otherTreeLabel, researchOthers.offReconnect · CHANGELOG.cs.md 3.13.1 -->
+<!-- zdroj: research:aa9c7c45 src/cli/context.ts follow, src/cli/menu.ts goTo, src/commands/trees.ts stillHere, pack.ts · app:src/research-others.ts ResearchTreeKind, OTHER_BRIDGES_TIMINGS · src/ui/research-others-ui.ts · strings.ts researchOthers.otherTreeLabel, researchOthers.offReconnect · CHANGELOG.cs.md 3.13.1 -->
+- **Badanie nowsze niż 1.45.0, terminal:**
+  - menu `strom` i czat z niego działają dalej w drzewie, które w menu założono, wybrano, przeniesiono lub
+    rozpakowano, niezależnie od folderu, w którym uruchomiono `strom`. Menu otwarte właśnie dla jednego drzewa
+    (`--tree`, `STROM_TREE`) zostaje przy nim i mówi to;
+  - polecenie pracuje z drzewem według `--tree`, potem `STROM_TREE`, potem folderu, w którym je uruchomiono, a dopiero
+    potem według wyboru `strom trees use`. Gdy w folderze obowiązuje inne drzewo niż wybrane, założone lub
+    rozpakowane, `strom trees use`, `strom init` i `strom unpack` to mówią i podają, jak pracować nad tym drugim.
 
 <a id="S1.8"></a>
 ## S1.8 Dane zostają na komputerze
@@ -451,8 +458,8 @@ pierwszym zapisie plików.
   aktualizacje, drzewo ze zmianami zostaje, jakie jest, jako kopia; [S1.2](#S1.2)), drugie wczytanie pliku JSON tego
   samego badania, scalenie do nowego drzewa ([A8.10](A8-merging-trees.md#A8.10)) oraz drzewa przywrócone jako nowe
   z kopii zapasowej wszystkich drzew.
-- **Jak kopia się pokazuje:** w Zarządzaniu drzewami i w kroku 1 kreatora scalania „kopia drzewa „{nazwa}” · bez
-  badania”, z wyłączonym przełącznikiem **Badanie włączone**. Działań badania nie ma; ⋯ oferuje tylko **Włącz
+- **Jak kopia się pokazuje:** w Zarządzaniu drzewami i w pierwszym kroku kreatora scalania „kopia drzewa „{nazwa}” ·
+  bez badania”, z wyłączonym przełącznikiem **Badanie włączone**. Działań badania nie ma; ⋯ oferuje tylko **Włącz
   badanie…**.
 - **Wysłanie zmian na prośbę badania:** odnośnik, którym badanie prosi o zmiany, wysyła zawsze tylko drzewo, które
   należy do badania. Pytania, które drzewo wysłać, już nie ma.

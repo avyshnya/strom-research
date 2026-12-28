@@ -63,12 +63,14 @@ import { applyReaders, readersDone, undoReaders, type ReaderFix, type ReaderKept
 import { answerProven, applyProven, provenDone, provenToReview, undoProven, type ProvenFix, type ProvenLeft } from "../core/provenfix.ts";
 import { applyOrigins, originsDone, undoOrigins, type OriginMark } from "../core/originfix.ts";
 import { applyVerify, undoVerify, verifyDone, type VerifyItem } from "../core/verify.ts";
+import { applyAppEdits, appEditsDone, undoAppEdits, type AppEditFix } from "../core/appeditfix.ts";
 import { applyNameStatus, nameStatusDone, undoNameStatus, type NameStatusFix } from "../core/namestatusfix.ts";
 import { applyContactResidences, contactResidencesDone, undoContactResidences, type ContactFix, type ContactLeft } from "../core/contactfix.ts";
 import { applyHousePeople, housePeopleDone, undoHousePeople, type HousePeopleFix } from "../core/housepeople.ts";
 import { applyHouseNumbers, houseNumbersDone, undoHouseNumbers, type HouseNumberFix, type HouseNumberLeft } from "../core/housenumberfix.ts";
 import { applyBookCounts, bookCountsDone, undoBookCounts, type BookCountFix } from "../core/bookcountfix.ts";
 import { applyImagePages, imagePagesDone, undoImagePages, type ImagePageFix, type ImagePageLeft } from "../core/imagepagefix.ts";
+import { applyFactNumbers, askKey, type FactNumberFix, type FactNumberLeft, type NumberAnswers, type NumberedFact } from "../core/factnumberfix.ts";
 import { againWaitsDone, applyAgainWaits, undoAgainWaits, type AgainWaitFix } from "../core/againwaitfix.ts";
 import { applyChildOccupations, childOccupationsDone, undoChildOccupations, type ChildOccupationFix, type ChildOccupationLeft } from "../core/childoccupationfix.ts";
 import { townAnswers } from "../core/streets.ts";
@@ -84,6 +86,7 @@ import { pool } from "./read.ts";
 import { readerAgent } from "./readers.ts";
 import { findAgent } from "../core/which.ts";
 import { agentCliMissing, cliMissing } from "../core/agentcli.ts";
+import { idOrder } from "../core/idorder.ts";
 
 /** Readings read first, to try it on. */
 export const FIX_TRY = 3;
@@ -155,7 +158,7 @@ function imagesText(g: FixItem[]): string {
 function exampleText(t: T, g: FixItem[]): string {
   const i = g[0]!;
   const unclear = g.reduce((n, x) => n + x.unclear, 0);
-  const src = [...new Set(g.flatMap((x) => x.sources))].sort();
+  const src = [...new Set(g.flatMap((x) => x.sources))].sort(idOrder);
   const sources = src.length ? ` · ${src.slice(0, 3).join(", ")}` : "";
   if (i.before !== undefined)
     return t("ui.fixes.new-model.example", {
@@ -229,7 +232,9 @@ interface Rewriter {
   /** One it found and leaves as it is, with why (street-places). */
   left?(t: T, item: unknown): string;
   /** `towns`: a person's answers on bare numbers kept with it (street-places). */
-  apply(tree: Tree, items: unknown[], config: ((c: TreeConfig) => void) | undefined, towns?: TownAnswers): { changed: number; records: number };
+  apply(tree: Tree, items: unknown[], config: ((c: TreeConfig) => void) | undefined, towns?: TownAnswers, answers?: NumberAnswers): { changed: number; records: number };
+  /** What only the person can tell of one it found, asked one by one (fact-numbers): answered all, else it is left. */
+  questions?(t: T, item: unknown): { key: string; question: string; choices: { value: number; label: string }[] }[];
   done(tree: Tree): number;
   undo(tree: Tree, config: (c: TreeConfig) => void): { restored: number; records: number; left: number };
   ask: string;
@@ -414,6 +419,22 @@ const REWRITERS: Record<string, Rewriter> = {
     fixed: (key, n, records) => `Fix ${key}: ${n} names a record of the research's names made probable, in ${records} records`,
     undone: (key, n, left) => `Fix ${key}: undone, the status taken off ${n} names${left ? `, ${left} changed since left` : ""}`,
   },
+  "app-edits": {
+    // one question closed: whose, the value there was, the one that holds
+    example: (t, item) => {
+      const r = item as AppEditFix;
+      return t("ui.fixes.app-edits.example", { conflict: r.conflict, title: short(r.title), was: short(r.was) || "—", value: short(r.value) || "—" });
+    },
+    // each said: the person looks at what was closed for them
+    whole: true,
+    apply: (tree, items, config) => applyAppEdits(tree, items as AppEditFix[], VERSION, config),
+    done: (tree) => appEditsDone(tree).length,
+    undo: (tree, config) => undoAppEdits(tree, config),
+    ask: "Close the questions of what the user changed in the Strom app that would not be asked now, with the user's value?",
+    askUndo: "Open the questions the fix closed again, with the values as they were?",
+    fixed: (key, n, records) => `Fix ${key}: ${counted(n, "question")} of the user's changes in the Strom app closed for the user, in ${counted(records, "record")}`,
+    undone: (key, n, left) => `Fix ${key}: undone, ${counted(n, "question")} open again${left ? `, ${left} changed since left` : ""}`,
+  },
   "contact-residences": {
     // one residence of a contact: whose, which, what becomes of it (its e-mails to the contact, or its label off the house)
     example: (t, item) => {
@@ -500,6 +521,35 @@ const REWRITERS: Record<string, Rewriter> = {
     fixed: (key, n, records) => `Fix ${key}: ${n === 1 ? "1 source links" : `${n} sources link`} the page of the image ${n === 1 ? "its" : "their"} entry is on instead of the book, in ${counted(records, "record")}`,
     undone: (key, n, left) => `Fix ${key}: undone, ${n === 1 ? "1 source links" : `${n} sources link`} the book again${left ? `, ${left} changed since left` : ""}`,
   },
+  "fact-numbers": {
+    // one number: each fact of it, the one that keeps it first
+    example: (t, item) => {
+      const r = item as FactNumberFix;
+      return t("ui.fixes.fact-numbers.example", { id: r.id, first: numberedFact(t, r.facts[0]!), others: r.facts.slice(1).map((f) => numberedFact(t, f)).join("; ") });
+    },
+    left: (t, item) => {
+      const r = item as FactNumberLeft;
+      return t(`ui.fixes.fact-numbers.kept.${r.why}` as UIKey, { id: r.id, record: r.record });
+    },
+    whole: true,
+    counts: (items) => ({ asks: (items as FactNumberFix[]).reduce((n, f) => n + f.asks.length, 0) }),
+    questions: (t, item) => {
+      const r = item as FactNumberFix;
+      return r.asks.map((a) => ({
+        key: askKey(r.id, a.record),
+        question: t("ui.fixes.fact-numbers.which", { id: r.id, record: a.title ? `${a.record} (${short(a.title)})` : a.record }),
+        choices: a.facts.map((i) => ({ value: i, label: numberedFact(t, r.facts[i]!) })),
+      }));
+    },
+    apply: (tree, items, config, _towns, answers) => applyFactNumbers(tree, items as FactNumberFix[], VERSION, config, answers),
+    // nothing is put back: two facts would have one number again
+    done: () => 0,
+    undo: () => ({ restored: 0, records: 0, left: 0 }),
+    ask: "Give each fact that shares its number with another a number of its own?",
+    askUndo: "Give two facts one number again?",
+    fixed: (key, n, records) => `Fix ${key}: ${n === 1 ? "1 fact" : `${n} facts`} given a number of ${n === 1 ? "its" : "their"} own, in ${counted(records, "record")}`,
+    undone: (key) => `Fix ${key}: nothing to put back`,
+  },
   "house-people": {
     // one holder or resident: the house, the item and its name, the person of the tree, what tells it
     example: (t, item) => {
@@ -544,6 +594,10 @@ const kindWord = (t: T, kind: string) => {
   const key = eventKey(kind);
   return key ? t(key) : kind;
 };
+
+/** A fact of a shared number in the person's words: "narození 1812 – Jan Lhoták (P0001)". */
+const numberedFact = (t: T, f: NumberedFact) =>
+  `${f.kind === "EVEN" && f.label ? f.label : kindWord(t, f.kind)}${f.when ? ` ${f.when}` : ""} – ${f.name ? `${f.name} (${f.owner})` : f.owner}`;
 
 /** A text said in one line of an example: at most 80 characters, "…" where cut. */
 const short = (text: string) => {
@@ -665,7 +719,7 @@ function stateData(ctx: Context, tree: Tree, s: FixState, all = false) {
         unsplit: s.found.unsplit ?? 0,
         ...(s.found.towns ? { bare: townCount(s.found) } : {}),
       },
-      ...(done ? { done: done.unit === "marks" ? { marks: done.count, records: done.records, people: done.people } : { facts: done.count, people: done.people, tasks: done.records, ...(done.at ? { at: done.at } : {}) } } : {}),
+      ...(done ? { done: done.unit === "marks" ? { marks: done.count, records: done.records, people: done.people } : done.unit === "conflicts" ? { conflicts: done.count, records: done.records } : { facts: done.count, people: done.people, tasks: done.records, ...(done.at ? { at: done.at } : {}) } } : {}),
       items: all ? shown : shown.slice(0, EXAMPLES),
       ...(s.found.left ? { left: all ? s.found.left : s.found.left.slice(0, EXAMPLES) } : {}),
       // municipalities with numbers alone after the name: set right only on a person's answer for each (strom fixes run)
@@ -755,19 +809,37 @@ async function runRewrite(ctx: Context, tree: Tree, t: T, s: FixState): Promise<
     if (a === 0) take.push(...town.fixes);
     else kept.push(town.town);
   }
+  // what only the person can tell (fact-numbers: a record that may mean either fact), one by one — Enter: later, what it
+  // is of left whole
+  const w = rewriterOf(id);
+  const replies: NumberAnswers = {};
+  let waiting = 0;
+  if (w.questions)
+    for (const item of [...take]) {
+      for (const q of w.questions(t, item)) {
+        const a = await ctx.choose(q.question, q.choices.map((c) => ({ label: c.label })), q.choices.length, { back: t("ui.fixes.later"), ...details });
+        if (a !== undefined) {
+          replies[q.key] = q.choices[a]!.value;
+          continue;
+        }
+        take.splice(take.indexOf(item), 1);
+        waiting++;
+        break;
+      }
+    }
   if (!take.length && !Object.keys(answers).length) {
     out(saidLines(t("ui.fixes.later.said", { id }), ctx.style).join("\n"));
     return { changed: 0, records: 0 };
   }
   const r = tree.withTreeLock(() => {
     // what it sets right, the answers and the decision: one operation, one commit
-    const w = rewriterOf(id);
-    const done = w.apply(tree, take, take.length ? decisionChange(s.key, "fixed") : undefined, answers);
+    const done = w.apply(tree, take, take.length ? decisionChange(s.key, "fixed") : undefined, answers, replies);
     if (done.changed) tree.commit(w.fixed(s.key, done.changed, done.records));
     else tree.commit(`Fix ${s.key}: numbers after a municipality answered (${Object.keys(answers).length})`);
     return done;
   });
   if (take.length) out(t(`ui.fixes.${id}.done` as UIKey, { n: r.changed, records: r.records, id }));
+  if (waiting) out(saidLines(t("ui.fixes.later.said", { id }), ctx.style).join("\n"));
   if (kept.length) out(t("ui.fixes.street-places.town.kept", { towns: kept.join(", "), id }));
   return { ...(take.length ? { decided: "fixed" as const } : {}), changed: r.changed, records: r.records };
 }
@@ -922,7 +994,7 @@ function requireReady(ctx: Context, tree: Tree, command: string): void {
   // none can: its CLI missing said as strom read says it (agent.cli-missing), before anything is asked or estimated
   if (!ready.length && cliMissing(agent, ctx.env)) throw agentCliMissing(agent, ctx.env, command);
   throw new UsageError(`${agent} cannot read here: ${why}`, {
-    hint: ready.length ? `ready to read here: ${ready.join(", ")} — ${command} --agent ${ready[0]}` : "no agent can read here — strom doctor says what is missing",
+    hint: ready.length ? `ready to read here: ${ready.join(", ")} — ${command} --agent ${ready[0]}` : "no agent can read here — what is missing, strom doctor tells the user",
   });
 }
 
@@ -1082,7 +1154,7 @@ register(
       "beside the earlier one, a difference becomes a task. The person decides: set it right (strom fixes run), leave it as\n" +
       "it is (strom fixes decline) or later (nothing kept). The decision is kept with the research (strom.json \"fixes\")\n" +
       "and holds on every computer. strom doctor and the menu say when one waits. In an archive only participant-names,\n" +
-      "app-shapes, street-places, contact-residences, house-numbers, book-counts and image-pages.\n" +
+      "app-shapes, street-places, contact-residences, house-numbers, book-counts, image-pages, fact-numbers and app-edits.\n" +
       "The checks: blind-reduced — a reading of a part of an image (strom read --crop) read from the whole image, reduced,\n" +
       "where a sharper copy of the part was at hand (strom before 1.19.0); where this computer has no record of the\n" +
       "reading's views, the place is estimated from the sources' entries on the image, and said so.\n" +
@@ -1202,6 +1274,13 @@ register(
       "them. Set right on the person's word\n" +
       "alone (free, also in an archive; one operation per source, one commit); strom fixes undo image-pages puts the book's\n" +
       "address back where the page is still as written.\n" +
+      "fact-numbers — two facts with one number (E…), given by a strom before 1.46.0 (a process ended between its writes);\n" +
+      "since then a number is never given twice, and event, cite, show and the app's sync refuse one two facts have, both\n" +
+      "said. The fact that had it first keeps it, the others get a new one, the sources of each stay; what refers to the\n" +
+      "number goes with the fact it is certainly of (the only one there when it was written, or of the person or family it\n" +
+      "names); a record that may mean either is asked of the person (--json: asks), a text that says the number is listed\n" +
+      "(--json: left), never rewritten. On the person's word alone (free, also in an archive; one operation, one commit).\n" +
+      "Not undone: two facts would have one number again.\n" +
       "house-people — a holder or a resident of a house written with no person before strom 1.45.0 who is a person of the\n" +
       "tree for certain: the given name and surname, and the spouse the record names, or their years and a fact of theirs in\n" +
       "that house — and nobody else it could be (since then strom links them itself after the house's research); by the\n" +
@@ -1209,6 +1288,17 @@ register(
       "(off). Linked on the person's word alone (free, never in an archive), their open hypothesis of the family\n" +
       "put aside; what the person decided and the last 100 years never touched. strom fixes undo house-people puts\n" +
       "the links and the hypotheses back as they were.\n" +
+      "app-edits — before strom 1.47.0 a value the user changed in the Strom app that a record gave otherwise, and a\n" +
+      "child's parents, always waited as a question. Since then it holds at once, unless the research wrote another value\n" +
+      "since that the app had not loaded. Set right by itself once, as readers, also in an archive: an open question that\n" +
+      "would not be asked now is closed with the user's value (the record's fact withdrawn, kept with its source), only\n" +
+      "where that is certain — the send said the state it had loaded and the fact, or the child's family, is now as it was\n" +
+      "there; so is a proposal that only fills in the user's fact from a record. A question that came only of the app's\n" +
+      "file having the same words elsewhere in the fact is closed with the research's value. A side that lacks a date,\n" +
+      "a place or words the fact has waits (taken off or lost: not known), as does a birth, a wedding or another fact there\n" +
+      "is one of beside which the research wrote another since, and the rest; one decided, or left to the agent, is never\n" +
+      "touched. strom fixes show app-edits lists each; one operation, one commit; strom fixes undo\n" +
+      "app-edits puts the values back and opens the questions again.\n" +
       SET_RIGHT_HELP,
     examples: ["strom fixes", "strom fixes show blind-reduced", "strom fixes show new-model", "strom fixes show participant-names", "strom fixes show app-shapes", "strom fixes show street-places", "strom fixes show edit-decisions", "strom fixes show woken-waits", "strom fixes show readers", "strom fixes show proven-originals", "strom fixes show origins", "strom fixes show verify-originals", "strom fixes show name-status", "strom fixes show contact-residences", "strom fixes show house-numbers", "strom fixes show book-counts", "strom fixes show again-waits", "strom fixes show child-occupations", "strom fixes show image-pages", "strom fixes show house-people", "strom fixes --json"],
     run: (ctx: Context) => {
@@ -1269,9 +1359,9 @@ register(
       "offered (what was not read waits as it was). An earlier reading that kept no question (an older tool's report) is\n" +
       "read again for the whole of it. A reading a fix made (read again beside an earlier one) is never offered by a fix\n" +
       "again, nor is a reading whose place was estimated once one of its places was read again.\n" +
-      "participant-names, app-shapes, street-places, contact-residences, house-numbers, book-counts and image-pages read nothing: set right as shown (strom fixes show <check>), all or none, in one\n" +
-      "operation and one commit, free, also in an archive; strom fixes undo <check> puts it back. So do edit-decisions,\n" +
-      "woken-waits, again-waits, child-occupations, house-people and readers, never in an archive (an agent's work); readers, proven-originals, origins, verify-originals and name-status are set right by themselves once,\n" +
+      "participant-names, app-shapes, street-places, contact-residences, house-numbers, book-counts, image-pages and fact-numbers read nothing: set right as shown (strom fixes show <check>), all or none, in one\n" +
+      "operation and one commit, free, also in an archive; strom fixes undo <check> puts it back (never fact-numbers). So do edit-decisions,\n" +
+      "woken-waits, again-waits, child-occupations, house-people and readers, never in an archive (an agent's work); readers, proven-originals, origins, verify-originals, name-status and app-edits are set right by themselves once,\n" +
       "run again only after strom fixes undo or reopen.\n" +
       SET_RIGHT_HELP,
     args: [{ name: "check", description: "the check (default: each that waits)" }],
@@ -1375,7 +1465,7 @@ register(
   },
   {
     path: ["fixes", "undo"],
-    summary: "Put back what a check that rewrites set right (participant-names, app-shapes, street-places, edit-decisions, woken-waits, readers, proven-originals, origins, verify-originals, name-status, contact-residences, house-numbers, book-counts, again-waits, child-occupations, image-pages, house-people): as it was before the fix (the person's own)",
+    summary: "Put back what a check that rewrites set right (participant-names, app-shapes, street-places, edit-decisions, woken-waits, readers, proven-originals, origins, verify-originals, name-status, contact-residences, house-numbers, book-counts, again-waits, child-occupations, image-pages, house-people, app-edits): as it was before the fix (the person's own)",
     group: "history",
     tree: true,
     person: "Putting a fix back is the person's own decision, at their own terminal: never done by an agent",
@@ -1389,12 +1479,13 @@ register(
       "e-mails the fix added taken off the contact (contact-residences); each fact's house as it was (house-numbers); each\n" +
       "book's count of images taken off (book-counts); each task's wait of images as it was (again-waits); each\n" +
       "occupation of a child withdrawn back with its status (child-occupations); each source's address the book's again\n" +
-      "(image-pages); each holder or resident of a house linked or not as before, their hypothesis too (house-people) —\n" +
+      "(image-pages); each holder or resident of a house linked or not as before, their hypothesis too (house-people); each\n" +
+      "question closed with the user's value open again, the values as they were (app-edits) —\n" +
       "where it is still as the fix left it; one\n" +
-      "changed since is left as it is and counted. One step of the history (one operation, one commit); the fix is then left as it is\n" +
+      "changed since is left as it is and counted (fact-numbers is never put back: two facts would have one number again). One step of the history (one operation, one commit); the fix is then left as it is\n" +
       "(strom fixes reopen asks again). Also in an archive (edit-decisions, woken-waits, readers, origins, verify-originals, name-status, again-waits, child-occupations and house-people not).",
     args: [{ name: "check", description: "the check, e.g. participant-names", required: true }],
-    examples: ["strom fixes undo participant-names", "strom fixes undo app-shapes", "strom fixes undo street-places", "strom fixes undo edit-decisions", "strom fixes undo readers", "strom fixes undo proven-originals", "strom fixes undo origins", "strom fixes undo verify-originals", "strom fixes undo name-status", "strom fixes undo contact-residences", "strom fixes undo house-numbers", "strom fixes undo book-counts", "strom fixes undo again-waits", "strom fixes undo child-occupations", "strom fixes undo image-pages", "strom fixes undo house-people"],
+    examples: ["strom fixes undo participant-names", "strom fixes undo app-shapes", "strom fixes undo street-places", "strom fixes undo edit-decisions", "strom fixes undo readers", "strom fixes undo proven-originals", "strom fixes undo origins", "strom fixes undo verify-originals", "strom fixes undo name-status", "strom fixes undo contact-residences", "strom fixes undo house-numbers", "strom fixes undo book-counts", "strom fixes undo again-waits", "strom fixes undo child-occupations", "strom fixes undo image-pages", "strom fixes undo house-people", "strom fixes undo app-edits"],
     run: (ctx: Context, { args }) => {
       const tree = ctx.tree();
       const t: T = (key, values = {}) => ui(tree.lang, key, values);

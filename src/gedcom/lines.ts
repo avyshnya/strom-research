@@ -33,9 +33,18 @@ export function clipChars(text: string, n: number): string {
   return out;
 }
 
-/** Split one paragraph into chunks of at most `bytes`, never cutting next to a space. */
-export function splitParagraph(text: string, bytes: number): string[] {
-  const parts = Array.from(graphemes.segment(text), (g) => g.segment);
+// Text of letters and signs that never join another (Latin composed, the usual punctuation): each its own character —
+// most of what a research says, told apart without the segmenter (an export's texts took half of its time in it).
+const PLAIN = /^[\u0020-\u007E\u00A0-\u00AC\u00AE-\u02FF\u2010-\u2027\u2030-\u205E]*$/;
+
+/** The characters of a text as a reader sees them. */
+export function charactersOf(text: string): string[] {
+  return PLAIN.test(text) ? text.split("") : Array.from(graphemes.segment(text), (g) => g.segment);
+}
+
+/** Split one paragraph into chunks of at most `bytes`, never cutting next to a space (`only`: no more than so many). */
+export function splitParagraph(text: string, bytes: number, only = Infinity): string[] {
+  const parts = charactersOf(text);
   const out: string[] = [];
   // inside an escaped "@@": an odd run of "@" before the cut (readers unescape line by line)
   const inEscape = (cut: number) => {
@@ -63,6 +72,7 @@ export function splitParagraph(text: string, bytes: number): string[] {
     if (cut === i) for (cut = end; cut > i && inEscape(cut); ) cut--; // a run of spaces: nothing better possible
     if (cut === i) cut = end;
     out.push(parts.slice(i, cut).join(""));
+    if (out.length >= only) return out;
     i = cut;
   }
   return out.length ? out : [""];
@@ -96,7 +106,7 @@ export class GedWriter {
   /** An escaped value on its line, the rest of it in CONC lines at `conc` (below it; beside a CONT). */
   private long(level: number, tag: string, v: string, conc = level + 1): void {
     if (utf8(`${level} ${tag} ${v}`) <= MAX_LINE_BYTES) return this.raw(level, tag, v);
-    const first = splitParagraph(v, MAX_LINE_BYTES - utf8(`${level} ${tag} `))[0] ?? "";
+    const first = splitParagraph(v, MAX_LINE_BYTES - utf8(`${level} ${tag} `), 1)[0] ?? "";
     this.raw(level, tag, first);
     for (const chunk of splitParagraph(v.slice(first.length), MAX_LINE_BYTES - utf8(`${conc} CONC `))) if (chunk) this.raw(conc, "CONC", chunk);
   }

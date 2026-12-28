@@ -15,6 +15,7 @@ import { insideProgram } from "../core/self.ts";
 import { Cancelled, InputEnded, NeedsConsentError, NeedsInputError, StromError, UsageError } from "../core/errors.ts";
 import { migrate } from "../core/migrate.ts";
 import { Tree, VERSION, findTreeUpwards, isTreeDir, knownTreesIn } from "../core/tree.ts";
+import { saidAgain, theirsView } from "../core/theirs.ts";
 import { otherVersionsAtWork } from "../core/workers.ts";
 import { SCHEMA_VERSION, type AnyRecord, type AppClient, type Task, type TreeConfig } from "../core/model.ts";
 import { recordBeforeTask } from "../core/taskchanges.ts";
@@ -31,6 +32,7 @@ import { updateChannel } from "../core/update.ts";
 import { stateOf, treeAgentHere } from "../core/state.ts";
 import { canShowDialog, systemDialog, WAIT_SECONDS, type ChoiceText, type DialogText } from "../core/dialog.ts";
 import { UI, ui, type UIKey } from "./ui.ts";
+import { WriteClock } from "../core/writeclock.ts";
 import { DEFAULT_LIMIT } from "./format.ts";
 import { crumbLine, line, optionLines, PLAIN, saidLines, shortLabel, type Option, type Style } from "./screen.ts";
 
@@ -55,6 +57,8 @@ export interface IO {
    * included (K059). None (strom run inside another process, a test): the command's own time alone.
    */
   processStartedAt?: number;
+  /** Run from the guided menu, which goes to the family tree chosen or made in it (Context.follow). */
+  menu?: boolean;
 }
 
 /** An option of ctx.choose: its label, and on the same line its state (value) and what it holds (extra). */
@@ -92,7 +96,10 @@ export interface KnownTree {
 
 export class Context {
   readonly env: Env;
-  readonly cwd: string;
+  /** The folder the command works in — in the menu that of the family tree chosen in it (follow). */
+  cwd: string;
+  /** The folder strom was started in: what a relative path the person types means, whatever tree the menu went to. */
+  readonly startedIn: string;
   readonly io: IO;
   readonly settings: Settings;
   readonly json: boolean;
@@ -106,6 +113,7 @@ export class Context {
   /** The PATH this strom was given (before core/userpath.ts made it fuller): what the terminal it runs in knows. */
   givenPath: string | undefined;
   private opened: Tree | undefined;
+  private worksOn: string | undefined;
   /**
    * The backup before another channel or an older version could not be made (cli/backups.ts): no research is brought
    * to this strom's schema meanwhile — reading one that needs it says why, as writing does.
@@ -138,6 +146,10 @@ export class Context {
    * (1216: strom session close held the research 48–79 s with its tidy, a frame drawn in the app waited for it).
    */
   readonly afterLock: (() => void)[] = [];
+  /** Where the time of a writing command goes (strom sync --json `phases`, the bridge's line of a send). */
+  readonly clock = new WriteClock();
+  /** What a writing command keeps beside the research once its commit is made, the tree's lock still held (strom input save: what a write of the app's did, by its id). */
+  readonly afterCommit: (() => void)[] = [];
   /** The way to the screen shown now (Strom › Settings › Maintenance): pushed by within(). */
   crumbs: string[] = [];
   /** The way last shown above a question: said again only when it changed (or a submenu draws its screen). */
@@ -156,6 +168,7 @@ export class Context {
   }) {
     this.env = opts.env;
     this.cwd = opts.cwd;
+    this.startedIn = opts.cwd;
     this.io = opts.io;
     this.settings = new Settings(opts.env, opts.flags);
     this.json = opts.json;
@@ -323,6 +336,8 @@ export class Context {
       );
       // the input ended before an answer (stdin closed): nobody to ask — a moment later, so Ctrl-C stays the person's
       rl.once("close", () => setImmediate(() => done(() => reject(new InputEnded()))));
+      // the terminal gone while asked (Linux: its window closed, read EIO, before the signal): ended the same, never a crash
+      rl.on("error", () => done(() => reject(new InputEnded())));
     });
   }
 
@@ -775,9 +790,57 @@ export class Context {
     return undefined;
   }
 
+  /** The tree this strom was started for outright (--tree, STROM_TREE): it goes before any other choice. */
+  get pinnedTree(): string | undefined {
+    return this.treeFlag ?? (this.env.STROM_TREE || undefined);
+  }
+
+  /**
+   * The menu goes on in the family tree chosen or made in it, and so does all it starts: from its folder, as if strom
+   * was started there (the folder a person stands in goes before `strom trees use`: found by a user, a tree made in
+   * the menu of another one's folder — the conversation opened in the other). False: started for a tree outright
+   * (--tree, STROM_TREE), which stays.
+   */
+  follow(root: string): boolean {
+    if (this.pinnedTree) return false;
+    this.cwd = root;
+    this.opened = undefined;
+    return true;
+  }
+
+  /** The tree the menu went to gone from its folder (taken off, moved along with the research's folder): the one worked on now, else where strom was started. */
+  followGone(): void {
+    if (this.cwd === this.startedIn || isTreeDir(this.cwd)) return;
+    const current = this.settings.config.currentTree;
+    this.follow(current && isTreeDir(current) ? current : this.startedIn);
+  }
+
+  /** From now on this command reads the words of somebody else quoted (CommandDef.quotes); it writes nothing. */
+  quoteTheirs(): void {
+    this.opened = theirsView(this.tree(), isAgent(this.env) ? "en" : this.uiLang());
+    this.quoted = true;
+  }
+
+  private quoted = false;
+
+  /** The words of somebody else that a writing command or an error repeats, quoted (core/theirs.ts). */
+  saidAgain(text: string, typed: readonly string[] = []): string {
+    if (!this.opened || this.quoted) return text;
+    try {
+      return saidAgain(this.opened, text, typed, isAgent(this.env) ? "en" : this.uiLang());
+    } catch {
+      return text; // a research that cannot be read says why, never that this failed
+    }
+  }
+
   /** The research this command opened, if it did (where an error happened, said in its words). */
   openedRoot(): string | undefined {
-    return this.opened?.root;
+    return this.opened?.root ?? this.worksOn;
+  }
+
+  /** The research a command works on without opening it here (strom app reads it by itself): noted with the command. */
+  worksIn(root: string): void {
+    this.worksOn = root;
   }
 
   tree(): Tree {
