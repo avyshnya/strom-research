@@ -438,6 +438,23 @@ function withNegativeValues(defs: OptionDef[], rest: string[]): string[] {
   return out;
 }
 
+/**
+ * An option that keeps one value, given two different ones to a command that writes: the parser takes the last and says
+ * nothing. Five sources lost their first --note so in one day; refused before anything is written, with both in one.
+ */
+function refuseLostValue(def: CommandDef, tokens: Token[], usage: string): void {
+  if (!def.writes) return;
+  for (const o of def.options ?? []) {
+    if (o.type !== "string" || o.multiple) continue;
+    const given = [...new Set(tokens.flatMap((t) => (t.kind === "option" && t.name === o.name && t.value !== undefined ? [t.value] : [])))];
+    if (given.length < 2) continue;
+    throw new UsageError(`--${o.name} given ${given.length === 2 ? "twice" : `${given.length} times`}: it keeps one value, the others would be lost`, {
+      hint: o.name === "note" ? `all of it in one: --note ${shellArg(given.join("; "))}` : `strom ${def.path.join(" ")} with one --${o.name}`,
+      usage,
+    });
+  }
+}
+
 /** Parse options strictly; Node's messages are replaced by short ones with suggestions. */
 export function parseOptions(def: CommandDef, rest: string[], program = "strom"): { values: Input["opts"]; positionals: string[]; fix?: string; seq?: Typed[]; readAs?: string[] } {
   const defs: OptionDef[] = optionsOf(def);
@@ -455,6 +472,7 @@ export function parseOptions(def: CommandDef, rest: string[], program = "strom")
   const cmd = `${program} ${def.path.join(" ")}`.trim();
   try {
     const r = parseArgs({ args: rest, options, allowPositionals: true, strict: true, tokens: true });
+    refuseLostValue(def, r.tokens as Token[], usage);
     const folded = foldSurplus(def, defs, r.tokens as Token[], r.values as Input["opts"], r.positionals);
     // the line as typed, in order: which option came after which argument (a command of several arguments only)
     if (!def.args?.some((a) => a.variadic)) return { ...folded, ...said };
@@ -466,6 +484,7 @@ export function parseOptions(def: CommandDef, rest: string[], program = "strom")
     }
     return { ...folded, seq, ...said };
   } catch (err) {
+    if (err instanceof UsageError) throw err;
     const e = err as Error & { code?: string };
     const opt = /'(-{1,2}[^' =]+)/.exec(e.message)?.[1] ?? "";
     const own = [...(def.options ?? []), ...(def.writes ? optionsOf(def).filter((o) => o.name === "dry-run" || o.name === "reason") : [])].filter((o) => !o.hidden).map((o) => `--${o.name}`);
