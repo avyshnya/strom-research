@@ -37,6 +37,7 @@ import {
 import { resolveResearch } from "./research.ts";
 import { readSite, siteCount, siteLines } from "../core/site.ts";
 import { alignCopies } from "../core/household.ts";
+import { uncite } from "../core/uncite.ts";
 import { religionFactFor } from "../core/religion.ts";
 import { CHILD_YEARS, childOccupation, factDate } from "../core/childoccupation.ts";
 import { editNote, notesOf, restoreName, restoreNote, retractName, retractNote } from "../core/retractions.ts";
@@ -1131,6 +1132,35 @@ register(
       const e = citeEvent(tree, id, citation, opts.status as string | undefined, opts.reason as string | undefined);
       alignCopies(tree, id, { reason: opts.reason as string | undefined, status: opts.status as string | undefined });
       return { text: written(tree), data: { event: e } };
+    },
+  },
+  {
+    path: ["uncite"],
+    summary: "Take one source off a fact, a person's name or a family it does not belong to — the source, the value and the other citations stay",
+    group: "people",
+    tree: true,
+    writes: true,
+    description:
+      "For a record cited by mistake. A person (P…): the name of their identity. The status is lowered when the citations\n" +
+      "left no longer carry it. An agent takes off only what the research cited: never from a fact or a name the user\n" +
+      "confirmed, nor their main record, the family tree the value came from or a source of the Strom app.\n" +
+      "Put back: strom cite.",
+    args: [
+      { name: "what", description: "event ID (E0001), person (P0001) or family (F0001)", required: true },
+      { name: "source", description: "source ID (S0001) it cites", required: true },
+    ],
+    options: [
+      { name: "locator", type: "string", value: "<where>", description: "which citation of the source, when it is cited at several places" },
+    ],
+    examples: ['strom uncite E0001 S0001 --reason "the entry is of another Jan, son of Josef"', 'strom uncite P0001 S0006 --reason "the row names another man"'],
+    run(ctx, { args, opts }) {
+      const tree = ctx.tree();
+      const id = normId(args[0]!);
+      const reason = opts.reason as string | undefined;
+      const r = uncite(tree, id, normId(args[1]!, "source"), reason, opts.locator === undefined ? undefined : String(opts.locator));
+      if (r.event) alignCopies(tree, r.event.id, { reason, status: r.event.status });
+      const now = r.event?.status ?? (r.record.type === "person" ? primaryName(r.record).status : undefined);
+      return { text: lines(written(tree), r.was ? `status: ${r.was} → ${now ?? "none"}` : undefined), data: { [r.event ? "event" : r.record.type]: r.event ?? r.record, citation: r.citation, ...(r.was ? { was: r.was } : {}) } };
     },
   },
   {

@@ -685,7 +685,7 @@ export function findEventOwner(tree: Tree, eventId: string): { owner: Person | F
   throw new UsageError(`no event ${eventId}`, { hint: "event IDs are listed in strom person show <who>" });
 }
 
-function replaceEvent(tree: Tree, eventId: string, change: (e: Event) => Event, op: { op: string; summary: (e: Event) => string; reason?: string | undefined }): Event {
+export function replaceEvent(tree: Tree, eventId: string, change: (e: Event) => Event, op: { op: string; summary: (e: Event) => string; reason?: string | undefined }): Event {
   return tree.withTreeLock(() => {
     const { owner, event } = findEventOwner(tree, eventId);
     const next = change(structuredClone(event));
