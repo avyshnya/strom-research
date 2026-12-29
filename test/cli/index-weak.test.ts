@@ -30,7 +30,9 @@ test("an index as a fact's only evidence: a lead, never probable or proven; the 
     // the entry itself: probable as before; cited beside the index, the fact is the entry's
     await w.ok(["event", "add", "P1", "CHR", "--date", "1850", "--place", "Lhota", "--cite", "S2"]); // E0002
     assert.equal(fact("E0002").status, "probable");
-    await w.ok(["event", "add", "P1", "RESI", "--place", "Lhota", "--cite", "S1", "--cite", "S2", "--status", "proven"]); // E0003
+    await w.ok(["event", "add", "P1", "RESI", "--place", "Lhota", "--cite", "S2", "--status", "proven"]); // E0003
+    await w.ok(["cite", "E0003", "S1"]);
+    assert.deepEqual(fact("E0003").citations.map((c) => c.source).sort(), ["S0001", "S0002"]);
     assert.equal(fact("E0003").status, "proven");
   } finally {
     w.cleanup();

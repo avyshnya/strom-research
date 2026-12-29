@@ -440,7 +440,7 @@ function withNegativeValues(defs: OptionDef[], rest: string[]): string[] {
 
 /**
  * An option that keeps one value, given two different ones to a command that writes: the parser takes the last and says
- * nothing. Five sources lost their first --note so in one day; refused before anything is written, with both in one.
+ * nothing (a note, a source the fact was to rest on). Refused before anything is written, with both in one.
  */
 function refuseLostValue(def: CommandDef, tokens: Token[], usage: string): void {
   if (!def.writes) return;
@@ -449,7 +449,7 @@ function refuseLostValue(def: CommandDef, tokens: Token[], usage: string): void 
     const given = [...new Set(tokens.flatMap((t) => (t.kind === "option" && t.name === o.name && t.value !== undefined ? [t.value] : [])))];
     if (given.length < 2) continue;
     throw new UsageError(`--${o.name} given ${given.length === 2 ? "twice" : `${given.length} times`}: it keeps one value, the others would be lost`, {
-      hint: o.name === "note" ? `all of it in one: --note ${shellArg(given.join("; "))}` : `strom ${def.path.join(" ")} with one --${o.name}`,
+      hint: o.name === "note" ? `all of it in one: --note ${shellArg(given.join("; "))}` : o.name === "cite" ? `one --cite ${given[0]}, then each other source: strom cite <E…|P…> ${given.slice(1).join(" · ")}` : `strom ${def.path.join(" ")} with one --${o.name}`,
       usage,
     });
   }

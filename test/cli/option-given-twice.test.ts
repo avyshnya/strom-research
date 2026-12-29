@@ -29,6 +29,12 @@ test("another option of one value, and in a batch: refused too, no line of the b
   assert.equal(d.code, 2);
   assert.match(d.err, /--date given 3 times/);
   assert.match(d.err, /strom source add with one --date/);
+  // two sources of one fact: the first was lost, and the fact rested on the second alone
+  await w.ok(["person", "add", "Jan /Novak/", "--sex", "M"]);
+  const c = await w.run(["event", "add", "P1", "RESI", "--place", "Lhota", "--cite", "S1", "--cite", "S2"], AGENT);
+  assert.equal(c.code, 2);
+  assert.match(c.err, /--cite given twice/);
+  assert.match(c.err, /one --cite S1, then each other source: strom cite <E…\|P…> S2/);
   const b = await w.run(["batch", 'source add "First" --kind baptism', 'source add "Second" --kind baptism --note a --note b'], AGENT);
   assert.notEqual(b.code, 0);
   assert.match(b.err, /--note given twice/);

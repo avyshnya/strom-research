@@ -26,7 +26,7 @@ async function world(): Promise<World> {
 }
 
 const task = (w: World, what: string, about: string, ...more: string[]) =>
-  w.ok(["task", "add", what, "--level", "locate", "--where", "katalog archivu", "--why", "rodiče", "--done-when", "kniha nalezena", "--about", about, ...more]);
+  w.ok(["task", "add", what, ...(more.includes("--level") ? [] : ["--level", "locate"]), "--where", "katalog archivu", "--why", "rodiče", "--done-when", "kniha nalezena", "--about", about, ...more]);
 const order = async (w: World) => (await w.ok(["task", "list", "--json"])).json.tasks.map((t: any) => t.id);
 /** A session on the task that records nothing and hands it back. */
 async function session(w: World, id: string) {
