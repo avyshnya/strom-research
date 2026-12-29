@@ -432,7 +432,7 @@ export class Tree {
 
   async holdTreeLock<T>(fn: () => Promise<T>): Promise<T> {
     if (this.lockDepth > 0) return fn();
-    const release = acquireLock(this.lockFile(), { owner: `strom ${this.actor}`, waitMs: this.lockWait(), staleMs: 60_000 });
+    this.unlock = acquireLock(this.lockFile(), { owner: `strom ${this.actor}`, waitMs: this.lockWait(), staleMs: 60_000 });
     this.lockDepth = 1;
     try {
       this.finishCut();
@@ -441,7 +441,31 @@ export class Tree {
     } finally {
       this.lockDepth = 0;
       this.flushCounters();
-      release();
+      this.unlock?.();
+      this.unlock = undefined;
+    }
+  }
+
+  /** Lets go of the lock holdTreeLock holds (undefined: not held by it, or let go now). */
+  private unlock: (() => void) | undefined;
+
+  /**
+   * Let the others write while a person is asked (a question left open in a terminal kept every writer of the research
+   * waiting). Only before the command wrote anything; what it read before is stale after: it looks again.
+   */
+  async letGo<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.lockDepth !== 1 || !this.unlock || this.written.length) return fn();
+    this.lockDepth = 0;
+    this.flushCounters();
+    this.unlock();
+    this.unlock = undefined;
+    try {
+      return await fn();
+    } finally {
+      this.unlock = acquireLock(this.lockFile(), { owner: `strom ${this.actor}`, waitMs: this.lockWait(), staleMs: 60_000 });
+      this.lockDepth = 1;
+      this.finishCut();
+      this.fresh();
     }
   }
 

@@ -155,7 +155,7 @@ interface Plan {
  * What deleting the sources would do, worked out on copies: the impacts of each (as if alone: its own counts) and the
  * records as they would be written with all of them gone.
  */
-function plan(tree: Tree, sources: Source[], at: string, how: { via?: "bridge" | "terminal"; reason?: string } = {}): Plan {
+export function plan(tree: Tree, sources: Source[], at: string, how: { via?: "bridge" | "terminal"; reason?: string } = {}): Plan {
   const changed = new Map<string, AnyRecord>();
   const edit = <T extends AnyRecord>(r: T): T => {
     let got = changed.get(r.id) as T | undefined;
@@ -403,11 +403,12 @@ export function restorable(tree: Tree, ids: string[]): Source[] {
  * or there already; the main citation only where no other became main meanwhile; a status the deletion lowered only
  * where nobody changed it since and the citations carry it; the tasks it changed where unchanged since; the marks of
  * review gone. One operation source.restore. Refused: a source not retracted (source.notRetracted), one retracted
- * otherwise (source.notRestorable, why merged | other). Holds the tree lock; the caller commits.
+ * otherwise (source.notRestorable, why merged | other). Holds the tree lock; the caller commits. `merged`: a record taken
+ * off as a duplicate of that one, put back the same way (sourceduplicate.ts undoDuplicate, which checks it).
  */
-export function restoreSources(tree: Tree, ids: string[]): Restored {
+export function restoreSources(tree: Tree, ids: string[], merged?: string): Restored {
   return tree.withTreeLock(() => {
-    const sources = restorable(tree, ids);
+    const sources = merged ? sourcesAsked(tree, ids) : restorable(tree, ids);
     const asked = new Set(sources.map((s) => s.id));
     const at = now();
     const changed = new Map<string, AnyRecord>();
@@ -523,14 +524,15 @@ export function restoreSources(tree: Tree, ids: string[]): Restored {
       const back: Source = { ...s, updated: at };
       delete back.retracted;
       delete back.deleted;
+      delete back.mergedInto;
       records.push(back);
       out.restored.push(s.id);
     }
     for (const r of changed.values()) records.push({ ...r, updated: at } as AnyRecord);
     tree.putMany(records, [], {
-      op: "source.restore",
+      op: merged ? "source.unmerge" : "source.restore",
       targets: [...out.restored, ...changed.keys()],
-      summary: `${out.restored.join(", ")} restored by the user: ${out.citations} citation(s) back, ${out.skipped.filter((x) => x.why !== "main").length} skipped`,
+      summary: `${out.restored.join(", ")} ${merged ? `put back, no more a duplicate of ${merged}` : "restored by the user"}: ${out.citations} citation(s) back, ${out.skipped.filter((x) => x.why !== "main").length} skipped`,
     });
     return out;
   });

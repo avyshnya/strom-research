@@ -1348,7 +1348,7 @@ register({
 function retractedLine(s: Source): string {
   const at = localDayOf(s.retracted!.at);
   if (deletedSource(s)) return `deleted by the person ${at}${s.deleted!.via === "bridge" ? " in the Strom app" : s.deleted!.via === "terminal" ? " in the terminal" : ""} · ${counted(s.deleted!.cites.length, "citation")} kept in it`;
-  if (s.mergedInto) return `merged into ${s.mergedInto} ${at}`;
+  if (s.mergedInto) return `merged into ${s.mergedInto} ${at}${s.deleted ? `, the same document (strom source duplicate ${s.id} --undo puts it back)` : ""}`;
   return `retracted ${at}: ${s.retracted!.reason}`;
 }
 

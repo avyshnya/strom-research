@@ -132,6 +132,7 @@ const SAID: Record<string, PhraseKey> = {
   "person.restore": "log.person.restore",
   "family.retract": "log.family.retract",
   "source.retract": "log.source.retract",
+  "source.merge": "log.source.retract",
   "source.sync": "log.source.edit",
   "source.media": "log.source.edit",
   "source.clips": "log.source.edit",

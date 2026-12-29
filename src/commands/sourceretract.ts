@@ -7,10 +7,12 @@ import fs from "node:fs";
 import { register } from "../cli/registry.ts";
 import type { Context } from "../cli/context.ts";
 import { lines, shellArg } from "../cli/format.ts";
+import { normId } from "../core/records.ts";
 import { ui } from "../cli/ui.ts";
 import { notFound, UsageError } from "../core/errors.ts";
 import { phrase } from "../core/phrases.ts";
 import { checkRetractConfirm, restoreSources, retractImpacts, retractSources, RETRACT_MOST, type SourceImpacts } from "../core/sourceretract.ts";
+import { takeDuplicate, undoDuplicate } from "../core/sourceduplicate.ts";
 import type { Source } from "../core/model.ts";
 import { isAgent } from "../core/which.ts";
 
@@ -105,8 +107,11 @@ register(
           stories: impacts.reduce((n, i) => n + i.counts.stories, 0),
           lowered: impacts.reduce((n, i) => n + i.lowered.length + i.more.lowered, 0),
         });
-        const how = await ctx.requireHumanYes(`Delete ${sources.length} source(s) (${sources.slice(0, 10).join(", ")}${sources.length > 10 ? " …" : ""})? Only the user decides this; an agent never deletes one, it may propose it.`, set, "source.retract", says);
+        const how = await tree.letGo(() => ctx.requireHumanYes(`Delete ${sources.length} source(s) (${sources.slice(0, 10).join(", ")}${sources.length > 10 ? " …" : ""})? Only the user decides this; an agent never deletes one, it may propose it.`, set, "source.retract", says));
         if (!how) return { text: ui(ctx.uiLang(), "ui.consent.delete.no"), data: { sources, retracted: [], impacts } };
+        // the research was open to others while the person thought: their yes is to what they saw
+        if (JSON.stringify(retractImpacts(tree, sources)) !== JSON.stringify(impacts))
+          throw new UsageError("the research changed while you were asked, and deleting the sources would take other things with them than you saw: nothing written", { code: "source.retract-changed", params: { sources: sources.join(",").slice(0, 200) }, hint: set });
       }
       const got = retractSources(tree, sources, { via: ctx.env.STROM_FOR_APP === "1" ? "bridge" : "terminal", ...(reason ? { reason } : {}) });
       return {
@@ -145,6 +150,47 @@ register(
         text: lines(
           phrase(lang, "log.source.restored", { name: got.restored.map((id) => tree.get<Source>(id)?.title ?? id).join(", "), id: got.restored.join(", "), cites: got.citations }),
           skipped ? ui(lang, "ui.source.restore.skipped", { n: skipped }) : undefined,
+        ),
+        data: got,
+      };
+    },
+  },
+  {
+    path: ["source", "duplicate"],
+    summary: "Take off a record of a document entered a second time: merged into the older record of it, which stays; --undo puts it back",
+    group: "sources",
+    tree: true,
+    writes: true,
+    description:
+      "Only when both are the same entry of the same book: the same kind, record set (or call number, or link) and locator,\n" +
+      "no other image or date. The older one stays; it must have what the newer one has (transcript, link, image…), and be\n" +
+      "cited wherever the newer one is, as sure. Refused otherwise, saying what is missing. An agent takes off only what an\n" +
+      "agent entered: never a source of the user's, one they confirmed or chose, or one a conflict stands on. The record is\n" +
+      "kept, retracted, with its citations and notes; the answer says which records still name it in their words.",
+    args: [{ name: "source", description: "the record entered second (S0002)", required: true }],
+    options: [
+      { name: "of", type: "string", value: "<S…>", description: "the older record of the same document, which stays" },
+      { name: "undo", type: "boolean", description: "put back a record taken off this way, with its citations" },
+    ],
+    examples: ['strom source duplicate S0009 --of S0008 --reason "the same row of the same page"'],
+    run(ctx, { args, opts }) {
+      const tree = ctx.tree();
+      const id = normId(args[0]!, "source");
+      if (opts.undo) {
+        if (opts.of !== undefined) throw new UsageError("--undo goes without --of", { code: "source.body" });
+        const got = undoDuplicate(tree, id);
+        return { text: `${id} is back: ${got.citations} citation(s), ${got.skipped.filter((s) => s.why !== "main").length} skipped`, data: got };
+      }
+      if (typeof opts.of !== "string") throw new UsageError("which record of the document stays? --of <S…>", { hint: `strom source duplicate ${id} --of <S…> --reason "<why>"`, code: "source.body" });
+      const got = takeDuplicate(tree, id, normId(opts.of, "source"), opts.reason as string | undefined);
+      const { source, of } = got;
+      return {
+        text: lines(
+          `${source.id} ${source.title}\n  merged into ${of.id} ${of.title}`,
+          source.transcript && source.transcript !== of.transcript ? `the transcripts differ:\n  ${source.id}: ${source.transcript}\n  ${of.id}: ${of.transcript}` : undefined,
+          `citations taken off: ${got.citations}${got.tasks.length ? ` · tasks: ${got.tasks.map((t) => `${t.id} ${t.becomes}`).join(", ")}` : ""}`,
+          got.named.length ? `still named in the words of ${got.named.join(", ")}: write ${of.id} there` : undefined,
+          `strom source duplicate ${source.id} --undo`,
         ),
         data: got,
       };

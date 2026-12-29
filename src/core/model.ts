@@ -629,7 +629,8 @@ export interface Source extends BaseRecord {
 /** What deleting a source (strom source retract) took off the tree, kept to put it back (core/sourceretract.ts). */
 export interface SourceDeletion {
   at: string;
-  by: "user";
+  /** The person; an agent only a record entered twice (strom source duplicate: Source.mergedInto). */
+  by: "user" | "agent";
   /** Where the person deleted it: the Strom app (the bridge) or the terminal. */
   via?: "bridge" | "terminal";
   reason?: string;

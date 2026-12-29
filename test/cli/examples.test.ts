@@ -251,6 +251,9 @@ async function seeded(): Promise<World> {
     });
     await w.ok(["source", "retract", copy], { dialog: true });
     assert.deepEqual([copy, decided], ["S0007", "X0001"], "the IDs of the examples of source restore, conflict keep");
+    // a record entered twice by the agent (strom source duplicate)
+    for (const id of ["S0008", "S0009"])
+      assert.equal((await w.ok(["source", "add", "Křest Anny", "--kind", "baptism", "--recordset", "B0001", "--image", "12", "--locator", "no. 4", "--note", id, "--json"], { env: { CLAUDECODE: "1" } })).json.source.id, id, "the IDs of the example of source duplicate");
     // a conflict of Josef's death decided for the baptism register's 1929, his fact holding 1930 (strom conflict apply)
     const applied = Tree.open(w.cwd, w.env);
     const toApply = applied.withTreeLock(() => {

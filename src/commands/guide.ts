@@ -69,7 +69,8 @@ HARD RULES
    the user's alone: never run it, nor offer to run it for them. Deleting a
    source (strom source retract) and putting it back (strom source restore)
    are the user's alone too: never run them; you may propose deleting one to
-   the user with what strom source retract <S…> --dry-run counts.
+   the user with what strom source retract <S…> --dry-run counts. A record you
+   entered twice is yours to take off: strom source duplicate <S…> --of <S…>.
 4. A namesake is not your person: check year, place, house and parents —
    different parents mean two people, not a clerk's error.
 5. Negative results are results: record every search, also when nothing
