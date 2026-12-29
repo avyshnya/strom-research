@@ -53,6 +53,7 @@ import { currentSession } from "../core/session.ts";
 import { typeOfId, type Tree } from "../core/tree.ts";
 import { resolveResearch } from "./research.ts";
 import { agentDecided, agentMoves, baptismTasks, childLink, citedInSupport, decidedToRecord, LINK_HOW, moveByDecision, moveCommand, moveLink, moveOffer, MOVE_IS_USERS, undoMove, linkHints, linkText, personsLink, previousOf, recordedLinks, recordedText, reopenBlock, toLink, undoDecision, writeDecision, writeVariantLink, type DecisionUndone, type DecisionWritten } from "../core/hypolinks.ts";
+import { argumentId, refutedArguments } from "../core/refuted.ts";
 import { yearsOption, yearsOverlap } from "../core/years.ts";
 import { searchedAs } from "../core/evidence.ts";
 import { refuseNegativeOverUnclear } from "./readings.ts";
@@ -193,13 +194,14 @@ function agentMayDecide(tree: Tree, h: Hypothesis, chosen: HypothesisVariant | u
   if (h.state !== "open" && h.decidedBy === "user")
     throw new UsageError(`${h.id} was ${h.state} by the user: an agent never changes the user's decision`, { hint: `a new record that overturns it: propose it again — ${propose}`, code: "hypothesis.user" });
   if (abandon || !chosen) return;
-  const cited = citedInSupport(tree, chosen);
+  const cited = citedInSupport(tree, h, chosen);
   if (!cited.length)
     throw new UsageError(`${h.id} ${chosen.label}: no support of it cites a source (S…) — an agent decides only on a cited record`, {
       hint: `strom hypothesis argue ${h.id} ${chosen.label} --for "S… <what the record says>" first — or propose it: ${propose}`,
       code: "hypothesis.evidence",
     });
   const branch = branchJoined(tree, h, chosen);
+  // an objection found wrong counts here all the same: an agent never clears its own way to a big branch by a note
   if (branch >= BIG_BRANCH && (new Set(cited).size < 2 || chosen.against.length))
     throw new UsageError(`${h.id} ${chosen.label} joins ${branch} people off the tree to it: the user decides it unless two sources support it and nothing objects`, {
       hint: `${propose} — and tell the user in a sentence`,
@@ -1041,6 +1043,11 @@ register(
     group: "analysis",
     tree: true,
     writes: true,
+    description: [
+      "What was argued stays written. One found wrong is refuted by a note on the hypothesis that begins with its ID (as",
+      'strom hypothesis show prints it) and says why: strom note add H0001 "Refuted A/support/1a2b3c: …". It then counts for',
+      "nothing and is shown apart; the note taken back, it holds again.",
+    ].join("\n"),
     args: [
       { name: "hypothesis", description: "hypothesis ID (H0001)", required: true },
       { name: "variant", description: "variant label, e.g. A", required: true },
@@ -1297,7 +1304,7 @@ register(
       // agent's (it records its decision itself, with its sources)
       // (an agent's earlier decision wrote only the children it moved: taken back with it too — spec 194 K5.1)
       const undone = h0.wrote?.length ? undoDecision(tree, h0, `${id} ${abandon ? "abandoned" : `decided again for ${chosen?.label ?? "none"}`}${reason ? `: ${reason}` : ""}`) : undefined;
-      const wrote = !byAgent && chosen ? writeDecision(tree, chosen) : undefined;
+      const wrote = !byAgent && chosen ? writeDecision(tree, h0, chosen) : undefined;
       const h = update<Hypothesis>(
         tree,
         id,
@@ -1465,12 +1472,17 @@ register(
     summary: "One hypothesis with all variants and arguments",
     group: "analysis",
     tree: true, quotes: true,
+    description: "Each argument with its ID; those a note refutes (strom help hypothesis argue) apart, below the variants, with why.",
     args: [{ name: "hypothesis", description: "hypothesis ID", required: true }],
     run(ctx, { args }) {
       const tree = ctx.tree();
       const h = requireRecord<Hypothesis>(tree, args[0]!, "hypothesis");
       // a variant saying what the tree records already: no link to make, the hypothesis open until the records decide it
       const recorded = Object.fromEntries(h.variants.map((v) => [v.label, recordedLinks(tree, h, v)] as const).filter(([, l]) => l.length));
+      const refuted = refutedArguments(h);
+      const wrong = new Set(refuted.map((r) => r.argument));
+      const argued = (v: HypothesisVariant, side: "support" | "against") =>
+        v[side].flatMap((s) => (wrong.has(argumentId(v, side, s)) ? [] : [`  ${side === "support" ? "+" : "−"} ${s}  [${argumentId(v, side, s)}]`]));
       return {
         text: lines(
           `${h.id} ${h.question}  [${h.state}]`,
@@ -1478,16 +1490,17 @@ register(
           taskLines(tree, h.id),
           ...h.variants.flatMap((v) => [
             `\n${v.label}: ${v.claim}`,
-            ...v.support.map((s) => `  + ${s}`),
-            ...v.against.map((s) => `  − ${s}`),
+            ...argued(v, "support"),
+            ...argued(v, "against"),
             ...(v.links ?? []).map((l) => `  ⇢ ${linkText(l)}`),
             ...(recorded[v.label] ? [`  = ${recordedText(recorded[v.label]!)}`] : []),
           ]),
+          ...(refuted.length ? [`\nrefuted — these count for nothing (${refuted.length}):`, ...refuted.flatMap((r) => [`  ✗ ${r.side === "support" ? "+" : "−"} ${r.text}  [${r.argument}]`, `      why: ${r.why}`])] : []),
           h.decision ? `\ndecision${h.chosen ? ` (for ${h.chosen})` : ""}${agentDecided(h) ? ` by the agent (${h.decidedByAgent})` : ""}  ${h.decision}` : undefined,
           // an agent's proposal: the user decides it (an archive says nothing of an agent)
           h.proposal && !actsAsArchive(tree) ? `\n${proposalText(h.proposal)}` : undefined,
         ),
-        data: { hypothesis: h, ...(Object.keys(recorded).length ? { recorded } : {}) },
+        data: { hypothesis: h, ...(Object.keys(recorded).length ? { recorded } : {}), ...(refuted.length ? { refuted } : {}) },
       };
     },
   },

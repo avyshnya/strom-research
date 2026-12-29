@@ -22,6 +22,7 @@ import { writableUnasked } from "./integrity.ts";
 import { now, TREE_FILE, typeOfId, VERSION, type Tree } from "./tree.ts";
 import { addChild, addFamily } from "./actions.ts";
 import { isSmall } from "./smalltree.ts";
+import { standing } from "./refuted.ts";
 
 /**
  * A variant whose link the tree records already: it gets none (nothing uncertain to show — strom hypothesis show marks
@@ -683,7 +684,7 @@ export function sourcesNotOnPeople(tree: Tree, h: Hypothesis): { person: string;
   // the chosen variant's own (its claim, what supports it) and the decision's: never another variant's, what speaks
   // against it, nor an earlier decision kept in the notes — a decision changed would cite the old one's sources
   const v = h.variants.find((x) => x.label === h.chosen);
-  const text = [h.decision ?? "", ...(v ? [v.claim, ...v.support] : [])].join("\n");
+  const text = [h.decision ?? "", ...(v ? [v.claim, ...standing(h, v, "support")] : [])].join("\n");
   const named = [...new Set(text.match(/(?<![\p{L}\p{N}])S\d{4,}(?!\p{N})/gu) ?? [])].filter((s) => {
     const src = tree.get<Source>(s);
     return src?.type === "source" && !src.retracted;
@@ -783,9 +784,9 @@ export function recordedOfDecision(tree: Tree, h: Hypothesis): VariantLink[] {
 
 // ── the person's decision on the tree at once (spec 074 K1.5) ──────────────
 
-/** The sources (S…) a variant's support cites that the research has. */
-export function citedInSupport(tree: Tree, v: HypothesisVariant): string[] {
-  const found = v.support.join("\n").match(/(?<![\p{L}\p{M}\p{N}])S\d+(?![\p{L}\p{M}\p{N}])/gu) ?? [];
+/** The sources (S…) a variant's support cites that the research has — never of a support found wrong (core/refuted.ts). */
+export function citedInSupport(tree: Tree, h: Hypothesis, v: HypothesisVariant): string[] {
+  const found = standing(h, v, "support").join("\n").match(/(?<![\p{L}\p{M}\p{N}])S\d+(?![\p{L}\p{M}\p{N}])/gu) ?? [];
   const named = [...new Set(found.map((s) => `S${s.slice(1).replace(/^0+(?=\d)/, "").padStart(4, "0")}`))];
   return named.filter((id) => {
     const src = tree.get(id);
@@ -828,9 +829,9 @@ function writeLink(tree: Tree, l: VariantLink, source: string | undefined): Omit
  * why. A link the tree records already is left as it is. Under the tree's lock; the caller commits — one command, one
  * commit, put back whole if it fails.
  */
-export function writeDecision(tree: Tree, v: HypothesisVariant): DecisionWritten {
+export function writeDecision(tree: Tree, h: Hypothesis, v: HypothesisVariant): DecisionWritten {
   const out: DecisionWritten = { wrote: [], left: [] };
-  const source = citedInSupport(tree, v)[0];
+  const source = citedInSupport(tree, h, v)[0];
   return tree.withTreeLock(() => {
     const written: Omit<HypothesisWrote, "at">[] = [];
     for (const l of v.links ?? []) {
@@ -1123,7 +1124,7 @@ export function moveByDecision(tree: Tree, h: Hypothesis, ask: { person: string;
     // the last of siblings of no known parents: nobody left in the family — retracted, its record keeping the child (as moveChild of core/sync.ts)
     const nobody = old.children.length === 1 && !old.partners.length;
     update<Family>(tree, old.id, "family", (f) => (nobody ? { ...f, retracted: { at: now(), reason: `its child moved to ${to.id}: ${reason}` } } : { ...f, children: f.children.filter((c) => c.person !== ask.person) }), { op: "family.edit", summary: `${old.id} child ${ask.person} moved to ${to.id} by ${h.id}${nobody ? ", the family left with nobody retracted" : ""}`, reason, targets: [ask.person] });
-    const source = citedInSupport(tree, v)[0];
+    const source = citedInSupport(tree, h, v)[0];
     const had = !!source && (to.citations ?? []).some((c) => c.source === source && !c.locator);
     addChild(tree, to.id, ask.person, "birth", source ? { source } : undefined);
     return { link: l, family: to.id, moved: { from: old.id, child, index, ...(nobody ? { retracted: true as const } : {}), ...(byAgent ? { byAgent: true as const } : {}) }, ...(source && !had ? { cited: [source] } : {}), at: now() };
@@ -1142,7 +1143,7 @@ const OPEN_TASK = ["open", "doing", "waiting", "parked"];
 export function baptismTasks(tree: Tree, h: Hypothesis, v: HypothesisVariant): string[] {
   const children = [...new Set((v.links ?? []).flatMap((l) => (l.kind === "child" && usable(tree, l.person) ? [l.person] : [])))];
   if (!children.length) return [];
-  const cited = citedInSupport(tree, v);
+  const cited = citedInSupport(tree, h, v);
   const baptisms = new Set(
     tree
       .list<Person>("person")

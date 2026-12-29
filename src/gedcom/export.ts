@@ -67,6 +67,7 @@ import { deletedSource } from "../core/sourceretract.ts";
 import { writeHouses, type HouseOut } from "../core/housesync.ts";
 import { cropFor, readAppCrops, writeAppRecords, writeAppRecordsHead, writeCrop, type AppRecordsOut } from "../core/apprecords.ts";
 import { idOrder } from "../core/idorder.ts";
+import { refutedArguments, standing } from "../core/refuted.ts";
 
 export const GED_PROFILES = ["standard", "strom"] as const;
 export type GedProfile = (typeof GED_PROFILES)[number];
@@ -1518,15 +1519,19 @@ export function exportGedcom(tree: Tree, opts: ExportOptions = {}): ExportResult
       for (const p of people) w.line(4, "_PERS", x(p));
       w.line(4, "_FAM", x(f.id));
     }
-    const named = new Set([v.claim, ...v.support].flatMap((text) => text.match(SOURCE_ID) ?? []));
+    const named = new Set([v.claim, ...standing(h, v, "support")].flatMap((text) => text.match(SOURCE_ID) ?? []));
     for (const s of named)
       if (sourceById.has(s)) {
         citedSources.add(s);
         w.line(3, "SOUR", x(s));
       }
     if (!opts.hypothesisPick) return;
-    // what speaks against it, each as written, with the sources it names that are in the file
-    for (const text of v.against) {
+    // what speaks against it, each as written, with the sources it names that are in the file; below it what was argued
+    // for or against it and found wrong, marked and with why (the note's own word: an app shows the texts as they are)
+    const refuted: string[] = [];
+    const wrong = refutedArguments(h).filter((r) => r.variant === v.label);
+    for (const r of wrong) if (r.text.trim()) refuted.push(`✗ ${r.word} (${r.side === "support" ? "+" : "−"}): «${r.text.trim()}» — ${r.why}`);
+    for (const text of [...standing(h, v, "against"), ...refuted]) {
       if (!text.trim()) continue;
       w.text(3, "_AGAINST", text);
       for (const s of new Set(text.match(SOURCE_ID) ?? []))
