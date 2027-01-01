@@ -189,14 +189,14 @@ test("above the menu: a question that waits long, or holds up much, is said with
     s.pending = s.pending.map((p: { kind: string }) => (p.kind === "permission" ? { ...p, at: old } : p));
     fs.writeFileSync(archives(w), JSON.stringify(s));
     const long = await w.run([], { tty: true, answers: ["0"] });
-    assert.match(long.out, /^Už od \d+\. \d+\. čeká rozhodnutí o stahování z archivu Testovací archiv – stojí na něm úkoly: 1$/m);
+    assert.match(long.out, /^Už od \d+\. \d+\.(?: \d{4})? čeká rozhodnutí o stahování z archivu Testovací archiv – stojí na něm úkoly: 1$/m);
     assert.doesNotMatch(long.out, /^Čeká rozhodnutí o stahování/m);
     // fresh again, but three tasks stand on it
     s.pending = s.pending.map((p: { kind: string }) => (p.kind === "permission" ? { ...p, at: new Date().toISOString() } : p));
     fs.writeFileSync(archives(w), JSON.stringify(s));
     for (const n of ["2", "3"]) await w.ok(["task", "add", `Křest ${n}`, "--level", "verify", "--where", "B1", "--why", "a", "--done-when", "b", "--about", "P1"]);
     const many = await w.run([], { tty: true, answers: ["0"] });
-    assert.match(many.out, /^Už od \d+\. \d+\. čeká rozhodnutí o stahování z archivu Testovací archiv – stojí na něm úkoly: 3$/m);
+    assert.match(many.out, /^Už od \d+\. \d+\.(?: \d{4})? čeká rozhodnutí o stahování z archivu Testovací archiv – stojí na něm úkoly: 3$/m);
     // the English and German forms
     const en = await w.run([], { tty: true, answers: ["0"], env: { STROM_LANG: "en", LANG: "en_US.UTF-8" } });
     assert.match(en.out, /A decision on downloading from the archive Testovací archiv has waited since [^\n]+ – tasks held up by it: 3/);

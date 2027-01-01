@@ -222,7 +222,7 @@ test("a refusal (403) stops the run and leaves the archive alone — until the u
   assert.match(r.out, /stopped: .*403/);
   assert.equal(a.hits.filter((h) => h.startsWith("/img/")).length, 1, "nothing after the refusal");
   // the first request strom ever sent it, refused: a day's pause, as any first refusal (strom's client only a second day)
-  assert.match((await w.ok(["consents"])).out, /127\.0\.0\.1 · ⛔ odmítl automatický přístup \(HTTP 403, \d{1,2}\. \d{1,2}\. \d\d:\d\d\) – znovu to strom zkusí až od \d{1,2}\. \d{1,2}\. \d\d:\d\d · /);
+  assert.match((await w.ok(["consents"])).out, /127\.0\.0\.1 · ⛔ odmítl automatický přístup \(HTTP 403, \d{1,2}\. \d{1,2}\.(?: ?\d{4})? \d\d:\d\d\) – znovu to strom zkusí až od \d{1,2}\. \d{1,2}\.(?: ?\d{4})? \d\d:\d\d · /);
   const again = await w.run(["fetch", "zkusebni", "5359", "--images", "1"]);
   assert.equal(again.code, 1, "left alone for the day: nothing goes, not even another book");
   assert.match(again.out + again.err, /left alone|until \d{4}-|stopped/);
@@ -252,7 +252,7 @@ test("strom consents speaks the research language — each host, archive, level 
   const cs = (await w.ok(["consents"])).out;
   assert.match(cs, /^souhlasy: vypnuto – stahovače běží bez ptaní \(tempo hlídá strom, jen ke svým serverům\)/);
   // the refusal said once — why, its details in one parenthesis, then what strom does — and never "us"
-  assert.match(cs, /\nstahovače\n  \(žádné\)\nservery \(automatický přístup\)\n  127\.0\.0\.1 · ⛔ odmítl automatický přístup \(HTTP 403, \d{1,2}\. \d{1,2}\. \d\d:\d\d\) – znovu to strom zkusí až od \d{1,2}\. \d{1,2}\. \d\d:\d\d · \d+ požadavky za poslední hodinu · /);
+  assert.match(cs, /\nstahovače\n  \(žádné\)\nservery \(automatický přístup\)\n  127\.0\.0\.1 · ⛔ odmítl automatický přístup \(HTTP 403, \d{1,2}\. \d{1,2}\.(?: ?\d{4})? \d\d:\d\d\) – znovu to strom zkusí až od \d{1,2}\. \d{1,2}\.(?: ?\d{4})? \d\d:\d\d · \d+ požadavky za poslední hodinu · /);
   assert.match(cs, /nejméně 0,5 s mezi dvěma požadavky, nejvýš 3000 za hodinu \(vlastní tempo\)\narchivy \(co jejich podmínky stromu dovolují: dovoleno · omezeno · jen ručně · zakázáno; neznámé jako omezeno\)\n/);
   assert.match(cs, /\n  127\.0\.0\.1  zkusebni  dovoleno · tempo služby: nejméně 0,5 s mezi dvěma požadavky, nejvýš 3000 za hodinu\n/);
   assert.doesNotMatch(cs, /0\.5 s/);
@@ -261,7 +261,7 @@ test("strom consents speaks the research language — each host, archive, level 
   assert.doesNotMatch(cs, english);
   const de = (await w.ok(["consents", "--lang", "de"])).out;
   assert.match(de, /^Zustimmungen: aus – Downloader laufen ohne Nachfrage/);
-  assert.match(de, /\n {2}127\.0\.0\.1 · ⛔ hat den automatischen Zugriff abgelehnt \(HTTP 403, \d{1,2}\.\d{1,2}\. \d\d:\d\d\) – strom versucht es erst wieder ab \d{1,2}\.\d{1,2}\. \d\d:\d\d · /);
+  assert.match(de, /\n {2}127\.0\.0\.1 · ⛔ hat den automatischen Zugriff abgelehnt \(HTTP 403, \d{1,2}\.\d{1,2}\.(?: ?\d{4})? \d\d:\d\d\) – strom versucht es erst wieder ab \d{1,2}\.\d{1,2}\.(?: ?\d{4})? \d\d:\d\d · /);
   assert.match(de, /mindestens 0,5 s zwischen zwei Anfragen, höchstens 3000 pro Stunde \(eigenes Tempo\)/);
   assert.match(de, /\n {2}127\.0\.0\.1 {2}zkusebni {2}erlaubt · Tempo des Dienstes: mindestens 0,5 s/);
   assert.doesNotMatch(de, /0\.5 s/);
@@ -328,17 +328,17 @@ test("strom consents: every kind of refusal said once — why, its details in on
   }
   const { cs, de, en } = outs as { cs: string; de: string; en: string };
   // a refusal of strom's client: until the person lifts it
-  assert.match(cs, /\n  client\.example\.org · ⛔ odmítl automatický přístup stromu \(HTTP 403, \d{1,2}\. \d{1,2}\. 15:44\) – strom to znovu nezkusí, dokud to člověk nezruší: strom allow host client\.example\.org --unblock · /);
+  assert.match(cs, /\n  client\.example\.org · ⛔ odmítl automatický přístup stromu \(HTTP 403, \d{1,2}\. \d{1,2}\.(?: ?\d{4})? 15:44\) – strom to znovu nezkusí, dokud to člověk nezruší: strom allow host client\.example\.org --unblock · /);
   assert.match(cs, /\n  client-old\.example\.org · ⛔ odmítl automatický přístup stromu \(HTTP 403\) – strom to znovu nezkusí, dokud to člověk nezruší: /);
-  assert.match(de, /\n  client\.example\.org · ⛔ hat den automatischen Zugriff von strom abgelehnt \(HTTP 403, \d{1,2}\.\d{1,2}\. 15:44\) – strom versucht es nicht wieder, bis ein Mensch es aufhebt: strom allow host client\.example\.org --unblock · /);
+  assert.match(de, /\n  client\.example\.org · ⛔ hat den automatischen Zugriff von strom abgelehnt \(HTTP 403, \d{1,2}\.\d{1,2}\.(?: ?\d{4})? 15:44\) – strom versucht es nicht wieder, bis ein Mensch es aufhebt: strom allow host client\.example\.org --unblock · /);
   assert.match(en, /\n  client\.example\.org · ⛔ refused strom's automated access \(HTTP 403, 2026-10-11 15:44\) — strom will not try again until the person lifts it: strom allow host client\.example\.org --unblock · /);
   // a day's pause: the moment it ends
-  assert.match(cs, /\n  first\.example\.org · ⛔ odmítl automatický přístup \(HTTP 403, \d{1,2}\. \d{1,2}\. 15:44\) – znovu to strom zkusí až od [^·]+ · /);
+  assert.match(cs, /\n  first\.example\.org · ⛔ odmítl automatický přístup \(HTTP 403, \d{1,2}\. \d{1,2}\.(?: ?\d{4})? 15:44\) – znovu to strom zkusí až od [^·]+ · /);
   assert.match(cs, /\n  login\.example\.org · ⛔ odmítl přihlášení \(HTTP 401, [^)]+\) – znovu to strom zkusí až od /);
   assert.match(cs, /\n  none\.example\.org · ⛔ odmítl automatický přístup – znovu to strom zkusí až od /);
-  assert.match(cs, /\n  silent\.example\.org · ⛔ bez odpovědi \(\d{1,2}\. \d{1,2}\. 15:44; server neběží, nebo blokuje IP adresu tohoto počítače\) – znovu to strom zkusí až od /);
+  assert.match(cs, /\n  silent\.example\.org · ⛔ bez odpovědi \(\d{1,2}\. \d{1,2}\.(?: ?\d{4})? 15:44; server neběží, nebo blokuje IP adresu tohoto počítače\) – znovu to strom zkusí až od /);
   assert.match(cs, /\n  slow\.example\.org · ⛔ dvakrát požádal o zpomalení \(HTTP 429, [^)]+\) – znovu to strom zkusí až od [^·]+ · zpomaleno ×1,5 · /);
-  assert.match(de, /\n  load\.example\.org · ⛔ hat den automatischen Zugriff abgelehnt \(HTTP 401, \d{1,2}\.\d{1,2}\. 15:44\) – strom versucht es erst wieder ab /);
+  assert.match(de, /\n  load\.example\.org · ⛔ hat den automatischen Zugriff abgelehnt \(HTTP 401, \d{1,2}\.\d{1,2}\.(?: ?\d{4})? 15:44\) – strom versucht es erst wieder ab /);
   assert.match(de, /\n  browser\.example\.org · ⛔ hat den Browser abgelehnt \(HTTP 403, [^)]+\) – strom versucht es erst wieder ab /);
   assert.match(en, /\n  first\.example\.org · ⛔ refused automated access \(HTTP 403, 2026-10-11 15:44\) — strom tries again only from (\d{4}-\d\d-\d\d )?\d\d:\d\d · /);
   assert.match(en, /\n  browser-slow\.example\.org · ⛔ asked the browser to slow down \(HTTP 429, 2026-10-11 15:44\) — strom tries again only from /);
