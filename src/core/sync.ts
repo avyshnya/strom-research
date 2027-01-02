@@ -51,7 +51,7 @@ import { eventMarksOf, gedcomRole, participantRole, roleWord } from "./roles.ts"
 import { LABELS, labels, type LabelKey } from "../gedcom/labels.ts";
 import { eventName, humanDate, humanDay } from "../cli/human.ts";
 import { ui, type UIKey } from "../cli/ui.ts";
-import { APP_WORDS, appNotedLine, heldByApp, isExhumation, kindOfLabel, kindOfLine } from "./labelkind.ts";
+import { APP_WORDS, appNotedLine, heldByApp, isExhumation, isService, kindOfLabel, kindOfLine } from "./labelkind.ts";
 import { StromError, UsageError } from "./errors.ts";
 import { jsonPrivacyOf, privacyOf } from "../gedcom/privacy.ts";
 import * as git from "./git.ts";
@@ -6102,6 +6102,13 @@ function planned(
           if (!openConflict(tree, owner.person ?? owner.family, f, numbersFacts ? instead[0]!.id : undefined)) push({ kind: "fact.changed", action: "conflict", ...owner, fact: f, was: instead[0]! });
           continue;
         }
+      }
+      // a military service of ours entered on a web site comes back as an event of its own of that name: the same one
+      const service = !before && f.kind === "EVEN" && isService(f) ? our.find((o) => !!o.id && eventById(tree, o.id, owner.person ?? owner.family)?.kind === "MILI" && o.date === f.date && !used.has(factKey(o))) : undefined;
+      if (service) {
+        take(f, service);
+        used.add(factKey(service));
+        continue;
       }
       if (!isOurs || !before) {
         const had = KNOWN_AT.get(f);

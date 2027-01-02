@@ -417,3 +417,62 @@ test("a residence entered there as an event of its own comes back as the residen
     w.cleanup();
   }
 });
+
+test("what the site has is known there: a title in «…» as its pages write it, cut by the export; a military service as its own event; a source found since is no vain try; a person without a name", opts, async () => {
+  const { w, jan } = await world();
+  try {
+    const s = (await w.ok(["source", "add", "Автор «Лхотка: погляд у минуле», с. 190: ткач Ян Лхотський", "--kind", "other", "--locator", "с. 190", "--json"])).json.source.id;
+    const post = await addFact(w, jan, "OCCU", "--value", "weaver", "--status", "probable", "--cite", s);
+    const war = await addFact(w, jan, "MILI", "--value", "list of the 6th company", "--date", "16 OCT 1863", "--status", "probable", "--cite", s);
+    const own = await addFact(w, jan, "EVEN", "--label", "Військова служба", "--date", "OCT 1864", "--status", "probable", "--cite", s);
+    const cite = (cut: boolean) => ["2 SOUR @S1@", "3 DATA", `4 TEXT <p>Автор &laquo;Лхотка: погляд у минуле&raquo;, с. 190: ткач Ян ${cut ? "ЛCUTотський" : "Лхотський"}: &laquo;Ткач&raquo;</p>`];
+    const there = ["1 OCCU weaver", ...cite(true), "1 EVEN list of the 6th company", "2 TYPE Military Service", "2 DATE 16 OCT 1863", ...cite(false), "1 EVEN", "2 TYPE Military Service", "2 DATE OCT 1864", ...cite(false)];
+    const cut = (text: string) => {
+      const [a, b] = text.split("CUT") as [string, string];
+      // "х" in two halves, each at its side of the end of a line
+      return Buffer.concat([Buffer.from(a), Buffer.from([0xd1]), Buffer.from("\n5 CONC "), Buffer.from([0x85]), Buffer.from(b)]);
+    };
+    const book = ["0 @S1@ SOUR", "1 TITL A book"];
+    await compare(w, "a.ged", cut(file("2 JAN 2026", { more: there }, book)));
+    assert.deepEqual([stage(w, post), stage(w, war), stage(w, own)], [["confirmed", ""], ["confirmed", ""], ["confirmed", ""]]);
+    const sync = await w.ok(["sync", write(w, "s.ged", cut(file("2 JAN 2026", { more: there }, book))), "--force", "--json"]);
+    assert.deepEqual(sync.json.changes.filter((c: { kind: string }) => c.kind === "fact.new"), [], "no second service beside ours");
+
+    // tried twice with one source, which the site never had: another one found since is to be added
+    const late = await register(w);
+    await w.ok(["cite", post, late]);
+    for (const day of ["3", "4"]) {
+      await w.ok(["site", "entered", post]);
+      await compare(w, `${day}.ged`, cut(file(`${day} JAN 2026`, { more: there }, book)), "--fresh");
+    }
+    assert.deepEqual(stage(w, post), ["none", "tried 2 times: the site's file never had it"]);
+    const later = (await w.ok(["source", "add", "Guild book of the weavers", "--kind", "other", "--json"])).json.source.id;
+    await w.ok(["cite", post, later]);
+    assert.deepEqual(stage(w, post), ["enter", ""]);
+    await w.ok(["event", "retract", post, "--reason", "tried"]);
+    await w.ok(["site", "entered", post]);
+
+    // a person the site has with no name and no fact: on it, by their number — a name found is entered on their page
+    const nobody = ["0 @I501300@ INDI", "1 NAME //", "1 SEX F", "1 RIN MH:I501300"];
+    const wife = (await w.ok(["person", "add", "?", "--sex", "F", "--json"])).json.person.id;
+    await w.ok(["site", "number", wife, "I501300"]);
+    const fam = (await w.ok(["family", "add", "--partner", jan, "--partner", wife, "--json"])).json.family.id;
+    await compare(w, "n.ged", file("5 JAN 2026", { more: [...there.slice(3 + 1), "1 FAMS @F9@"].filter((l) => !l.includes("CUT")) }, [...book, ...nobody, "1 FAMS @F9@", "0 @F9@ FAM", "1 HUSB @I1@", "1 WIFE @I501300@"]));
+    await w.ok(["name", "add", wife, "Rosa /Nová/", "--status", "probable", "--cite", late]);
+    const n = (await next(w))!;
+    assert.deepEqual([n.owner, n.ids, n.add], [wife, ["profile 4501300"], undefined], "no «not on the site yet» beside the number of her page");
+    assert.doesNotMatch((await w.ok(["site", "next"])).out, /not on the site yet/);
+    assert.deepEqual(stage(w, fam), ["confirmed", ""]);
+
+    // a child to add: whose pages it is done on
+    const child = (await w.ok(["person", "add", "Karel /Lhoták/", "--sex", "M", "--json"])).json.person.id;
+    await w.ok(["name", "add", child, "Karel /Lhoták/", "--status", "probable", "--cite", late]);
+    await w.ok(["family", "child", fam, child]);
+    await w.ok(["site", "entered", wife]);
+    const c = await w.ok(["site", "next"]);
+    assert.match(c.out, new RegExp(`not on the site yet: add as child of .*\\[${jan}\\] \\(on the site I1\\) & .*\\[${wife}\\] \\(on the site profile 4501300\\)`));
+    assert.match(c.out, /source S\d+, field by field/);
+  } finally {
+    w.cleanup();
+  }
+});

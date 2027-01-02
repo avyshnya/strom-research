@@ -18,6 +18,13 @@ export const HOME_NAME = "Місце проживання";
 /** The kind of a line of a GEDCOM file, by its tag — or by the name of a residence that had to be entered as an own event. */
 export const kindOfLine = (tag: string, type: string | undefined): string | undefined => (tag === "EVEN" && fold(type) === fold(HOME_NAME) ? "RESI" : eventKind(tag));
 
+/**
+ * The names of a military service as an event of its own: a web site has it so (MyHeritage writes `1 EVEN` + `2 TYPE
+ * Military Service`), whatever it was entered as.
+ */
+const SERVICE = new Set(["Military Service", "Військова служба", "Военная служба"].map(fold));
+export const isService = (e: { kind: string; label?: string | undefined }): boolean => e.kind === "MILI" || (e.kind === "EVEN" && SERVICE.has(fold(e.label)));
+
 /** The words a fact's label may name a kind of fact by (EVEN + TYPE): its tag, its name, the app's and strom's words for it. */
 let labelKinds: Map<string, string> | undefined;
 export function kindOfLabel(label: string | undefined): string | undefined {

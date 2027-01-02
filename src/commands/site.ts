@@ -133,12 +133,14 @@ register(
       if (never(tree)) return { text: FIRST, data: { next: null } };
       const next = siteNext(tree);
       if (!next) return { text: "nothing is to be entered now (strom site status)", data: { next: null } };
-      const relation = (next.add ?? []).map((a) => `${a.as} of ${a.of.map((x) => ownerSaid(tree, x)).join(" & ")}`);
+      const page = (x: string) => (next.pages?.[x] ? ` (on the site ${next.pages[x].join(", ")})` : "");
+      const relation = (next.add ?? []).map((a) => `${a.as} of ${a.of.map((x) => `${ownerSaid(tree, x)}${page(x)}`).join(" & ")}`);
       return {
         text: lines(
           `${ownerSaid(tree, next.owner)}${next.ids.length ? ` — on the site ${next.ids.join(", ")}` : ""}`,
           next.new ? "  a new person: the site has given them no number, there is nobody there to compare with" : undefined,
           next.add ? `  not on the site yet: add as ${relation.join("; ")}` : undefined,
+          !next.add && next.pages ? `  whose pages: ${Object.keys(next.pages).map((x) => `${ownerSaid(tree, x)}${page(x)}`).join("; ")}` : undefined,
           ...next.lines.flatMap((l) => toDo(tree, l)),
           next.new && next.add ? `once they are there, their number first: strom site number ${next.owner} <the address of their page>` : undefined,
           `entered and looked at on the page: strom site entered ${next.lines.map((l) => l.key).join(" ")}`,
