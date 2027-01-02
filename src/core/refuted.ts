@@ -1,10 +1,13 @@
 // An argument of a hypothesis found wrong. What was argued stays written for good: a note on the hypothesis takes its
-// force — "Refuted A/support/1a2b3c: why" (its variant, its side, and the first six digits of its own fingerprint, as
+// force (strom hypothesis refute writes it) — "Refuted A/support/1a2b3c: why" (its variant, its side, and the first six digits of its own fingerprint, as
 // strom hypothesis show prints it). Such an argument supports nothing and speaks against nothing: it is shown apart,
 // with why; its sources are not cited by a decision. The note taken back (strom note retract), it holds again.
 
 import { createHash } from "node:crypto";
+import { addNote } from "./actions.ts";
+import { UsageError } from "./errors.ts";
 import type { Hypothesis, HypothesisVariant } from "./model.ts";
+import type { Tree } from "./tree.ts";
 
 export type ArgumentSide = "support" | "against";
 
@@ -50,6 +53,27 @@ function refuting(h: Pick<Hypothesis, "notes">): Map<string, { word: string; why
     for (const id of m[2]!.match(new RegExp(ID, "gu")) ?? []) out.set(id.replace(/^H\d{4,}\//u, ""), { word: m[1]!, why: m[3]!.trim() });
   });
   return out;
+}
+
+/** A note that means to refute an argument, in whatever form. */
+export const saysRefuted = (text: string): boolean => /^\s*(?:\(1\/\d+\)\s*)?(?:Refuted|Спростовано)(?![\p{L}\p{N}])[^:]*\/(?:support|against)\//iu.test(text);
+
+/** Take the force of arguments found wrong: the note that says so, in the one form that is read. */
+export function refute(tree: Tree, id: string, refs: readonly string[], said: string | undefined): RefutedArgument[] {
+  const why = said?.replace(/\s+/gu, " ").trim() ?? "";
+  if ((why.match(/[\p{L}\p{N}]+/gu) ?? []).length < WHY_WORDS) throw new UsageError("say what is wrong with it, in a few words: --why", { code: "source.body" });
+  return tree.withTreeLock(() => {
+    const h = tree.get<Hypothesis>(id);
+    if (!h || h.type !== "hypothesis" || h.retracted) throw new UsageError(`no hypothesis ${id}`, { code: "record.none", params: { kind: "hypothesis", id } });
+    const all = h.variants.flatMap((v) => (["support", "against"] as const).flatMap((side) => v[side].map((text) => argumentId(v, side, text))));
+    const ids = [...new Set(refs.map((x) => x.trim().replace(/^H\d{4,}\//iu, "")))];
+    const none = ids.filter((x) => !all.includes(x));
+    if (none.length) throw new UsageError(`${id} has no argument ${none.join(", ")}`, { hint: `strom hypothesis show ${id} prints them: ${all.slice(0, 12).join(", ")}${all.length > 12 ? " …" : ""}`, code: "record.none", params: { kind: "argument", id: none.join(",") } });
+    const already = refutedArguments(h).filter((r) => ids.includes(r.argument));
+    if (already.length) throw new UsageError(`refuted already: ${already.map((r) => `${r.argument} — ${r.why}`).join("; ")}`, { hint: `strom note list ${id}`, code: "source.body" });
+    addNote(tree, id, `${tree.lang === "uk" ? "Спростовано" : "Refuted"} ${ids.join(", ")}: ${why}`, { whole: true });
+    return refutedArguments(tree.get<Hypothesis>(id)!).filter((r) => ids.includes(r.argument));
+  });
 }
 
 /** The arguments found wrong, in the order they were argued. */

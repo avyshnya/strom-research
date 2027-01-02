@@ -623,6 +623,7 @@ export const PHRASES = {
   "log.setting.name.queue.offLineShare": "Share of the work on families off the tree",
   "log.setting.name.queue.suggestLines": "Suggestions of new lines of the research",
   "log.setting.name.queue.suggestTasks": "Tasks suggested at most",
+  "log.setting.name.source.whole": "A source only with its document (where it is, its words)",
   "log.setting.name.queue.sameBook": "Tasks of one book one after another",
   "log.setting.name.search.ageMargin": "Margin of years in a search",
   "log.setting.name.books.minTasks": "Tasks a book needs to be offered to download",

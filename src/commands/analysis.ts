@@ -53,7 +53,7 @@ import { currentSession } from "../core/session.ts";
 import { typeOfId, type Tree } from "../core/tree.ts";
 import { resolveResearch } from "./research.ts";
 import { agentDecided, agentMoves, baptismTasks, childLink, citedInSupport, decidedToRecord, LINK_HOW, moveByDecision, moveCommand, moveLink, moveOffer, MOVE_IS_USERS, undoMove, linkHints, linkText, personsLink, previousOf, recordedLinks, recordedText, reopenBlock, toLink, undoDecision, writeDecision, writeVariantLink, type DecisionUndone, type DecisionWritten } from "../core/hypolinks.ts";
-import { argumentId, refutedArguments } from "../core/refuted.ts";
+import { argumentId, refute, refutedArguments } from "../core/refuted.ts";
 import { yearsOption, yearsOverlap } from "../core/years.ts";
 import { searchedAs } from "../core/evidence.ts";
 import { refuseNegativeOverUnclear } from "./readings.ts";
@@ -1044,9 +1044,8 @@ register(
     tree: true,
     writes: true,
     description: [
-      "What was argued stays written. One found wrong is refuted by a note on the hypothesis that begins with its ID (as",
-      'strom hypothesis show prints it) and says why: strom note add H0001 "Refuted A/support/1a2b3c: …". It then counts for',
-      "nothing and is shown apart; the note taken back, it holds again.",
+      "What was argued stays written. One found wrong is refuted: strom hypothesis refute. It then counts for nothing and is",
+      "shown apart.",
     ].join("\n"),
     args: [
       { name: "hypothesis", description: "hypothesis ID (H0001)", required: true },
@@ -1068,6 +1067,25 @@ register(
         return h;
       }, { op: "hypothesis.argue", summary: `${id} ${args[1]} ${opts.for ? "+for" : "+against"}` });
       return { text: written(tree), data: { hypothesis: h } };
+    },
+  },
+  {
+    path: ["hypothesis", "refute"],
+    summary: "Say that an argument of a hypothesis was found wrong: it stays written, counts for nothing and is shown apart",
+    group: "analysis",
+    tree: true,
+    writes: true,
+    description: "A note on the hypothesis says it, with why; taken back (strom note retract), the argument holds again.",
+    args: [
+      { name: "hypothesis", description: "hypothesis ID (H0001)", required: true },
+      { name: "arguments", description: "the arguments' IDs as strom hypothesis show prints them (A/support/1a2b3c)", required: true, variadic: true },
+    ],
+    options: [{ name: "why", type: "string", value: "<text>", description: "what is wrong with it" }],
+    run(ctx, { args, opts }) {
+      const tree = ctx.tree();
+      const id = normId(args[0]!, "hypothesis");
+      const refuted = refute(tree, id, args.slice(1), typeof opts.why === "string" ? opts.why : undefined);
+      return { text: lines(...refuted.map((r) => `${id} ${r.argument} counts for nothing: ${truncate(r.text, 100)}\n  why: ${r.why}`)), data: { hypothesis: id, refuted } };
     },
   },
   {

@@ -37,6 +37,7 @@ import {
 import { resolveResearch } from "./research.ts";
 import { readSite, siteCount, siteLines } from "../core/site.ts";
 import { alignCopies } from "../core/household.ts";
+import { stateNote } from "../core/outside.ts";
 import { uncite } from "../core/uncite.ts";
 import { religionFactFor } from "../core/religion.ts";
 import { CHILD_YEARS, childOccupation, factDate } from "../core/childoccupation.ts";
@@ -982,6 +983,7 @@ register(
       const tree = ctx.tree();
       const ref = args[0]!;
       const id = /^[A-Z]\d+$/i.test(ref) ? normId(ref) : resolvePerson(tree, ref).id;
+      stateNote(tree, id, args[1]!);
       const note = addNote(tree, id, args[1]!, { whole: true });
       return { text: written(tree), data: { id, note } };
     },
@@ -1028,6 +1030,7 @@ register(
     run(ctx, { args, opts }) {
       const tree = ctx.tree();
       const id = noteHolderId(tree, args[0]!);
+      stateNote(tree, id, args[2]!);
       const note = editNote(tree, id, Number(args[1]), args[2]!, opts.reason as string | undefined);
       if (/^E\d+$/.test(id)) alignCopies(tree, id, { reason: opts.reason as string | undefined });
       return { text: written(tree), data: { id, note } };

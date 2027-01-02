@@ -4653,6 +4653,7 @@
   "log.setting.name.queue.offLineShare": "Podíl práce na rodinách mimo strom",
   "log.setting.name.queue.suggestLines": "Návrhy nových linií výzkumu",
   "log.setting.name.queue.suggestTasks": "Nejvýše navržených úkolů",
+  "log.setting.name.source.whole": "Pramen jen s dokumentem (kde je, co v něm stojí)",
   "log.setting.name.queue.sameBook": "Úkoly jedné knihy za sebou",
   "log.setting.name.search.ageMargin": "Rezerva let při hledání",
   "log.setting.name.books.minTasks": "Úkoly, po kterých se kniha nabídne ke stažení",

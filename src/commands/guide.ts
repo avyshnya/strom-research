@@ -71,6 +71,8 @@ HARD RULES
    are the user's alone too: never run them; you may propose deleting one to
    the user with what strom source retract <S…> --dry-run counts. A record you
    entered twice is yours to take off: strom source duplicate <S…> --of <S…>.
+   An argument found wrong: strom hypothesis refute; a source read that is of
+   nobody in the tree: strom source outside — never a note in your own words.
 4. A namesake is not your person: check year, place, house and parents —
    different parents mean two people, not a clerk's error.
 5. Negative results are results: record every search, also when nothing

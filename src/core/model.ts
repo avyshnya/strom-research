@@ -2366,6 +2366,8 @@ export interface TreeConfig {
   syncImportAsk?: number;
   /** Years either side of a date estimated from an age a search has to cover (search.ageMargin; spec 131). */
   searchAgeMargin?: number;
+  /** A source is written with its document only: no (default) or yes (source.whole). */
+  sourceWhole?: string;
   /** After a session in a book on disk, the next task of that book first: no (default) or yes (queue.sameBook). */
   queueSameBook?: string;
   /** Stories of the ancestors: yes or no (overrides the user's). */

@@ -144,6 +144,8 @@ export interface UserConfig {
   syncImportAsk?: number;
   /** Years either side of a date estimated from an age a search has to cover (search.ageMargin; spec 131). */
   searchAgeMargin?: number;
+  /** A source is written with its document only: no (default) or yes (source.whole). */
+  sourceWhole?: string;
   /** After a session in a book on disk, the next task of that book (queue.sameBook): no (default) or yes. */
   queueSameBook?: string;
   /** Ask the user before a connector runs: off (default) or on. */
@@ -435,6 +437,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "queue.suggestLines", env: "", tree: true, kind: "choice", choices: ["yes", "no"], description: "a line proposed for a branch off the lines that grows (What waits for you, the Strom app): yes (default), no" },
   { key: "queue.suggestTasks", env: "", tree: true, kind: "number", description: `the open tasks of a branch off the lines from which a line is proposed for it (default ${SUGGEST_TASKS}; again only at twice as many after an answer)` },
   { key: "queue.suggestAgainDays", env: "", tree: true, kind: "number", description: `days after which a suggestion of a new line the person closed (an end of the tree no line covers, a branch kept off the lines) may come back — and only once it grew to twice as much or reached further: default ${SUGGEST_AGAIN_DAYS}, a whole number from 1 to ${SUGGEST_AGAIN_DAYS_MAX}` },
+  { key: "source.whole", env: "", tree: true, kind: "choice", choices: ["no", "yes"], description: "a source is written only with its document: where it is (a link, or a call number or book with the image, folio or number) and its words (strom source add --transcript) — no (default) or yes: refused without them" },
   { key: "queue.sameBook", env: "", tree: true, kind: "choice", choices: ["no", "yes"], description: "after a session in a book that is on disk, the next task of the same book first (at most 5 sessions in a row in one book; the person's own turn, the lines and the work off the lines still go first): no (default — the agent is only told which other tasks need the book) or yes" },
   { key: "search.ageMargin", env: "", tree: true, kind: "number", description: `years either side of a date estimated from an age (ABT 1761: born about 1761 by the age at death) that the images searched should cover: the agent is told when they do not (search add, session close, task done), never refused — default ${AGE_MARGIN}, a whole number from 1 to ${AGE_MARGIN_MAX}; more for older books, where ages were given loosely` },
   { key: "books.minTasks", env: "", tree: true, kind: "number", description: `how many tasks a book needs to be offered to download by hand (strom task books, the Strom app's "Speed up by downloading"): default ${BOOKS_MIN_TASKS}, a whole number from 1 to ${BOOKS_MIN_TASKS_MAX}` },
@@ -540,6 +543,7 @@ const FIELDS: Record<string, string> = {
   "queue.suggestTasks": "queueSuggestTasks",
   "queue.suggestPersons": "queueSuggestPersons",
   "queue.suggestAgainDays": "queueSuggestAgainDays",
+  "source.whole": "sourceWhole",
   "queue.sameBook": "queueSameBook",
   "books.minTasks": "booksMinTasks",
   "sync.importAsk": "syncImportAsk",
@@ -1043,6 +1047,11 @@ export class Settings {
   ageMargin(tree?: TreeConfig): number {
     const n = Number(this.resolve("search.ageMargin", tree)?.value ?? AGE_MARGIN);
     return Number.isInteger(n) && n >= 1 && n <= AGE_MARGIN_MAX ? n : AGE_MARGIN;
+  }
+
+  /** A source is written with its document only (source.whole: no by default). */
+  wholeSources(tree?: TreeConfig): boolean {
+    return this.resolve("source.whole", tree)?.value === "yes";
   }
 
   /** After a session in a book on disk, the next task of that book first (queue.sameBook: no by default). */

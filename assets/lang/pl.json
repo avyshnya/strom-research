@@ -4653,6 +4653,7 @@
   "log.setting.name.queue.offLineShare": "Udział pracy nad rodzinami poza drzewem",
   "log.setting.name.queue.suggestLines": "Propozycje nowych linii badania",
   "log.setting.name.queue.suggestTasks": "Najwyżej proponowanych zadań",
+  "log.setting.name.source.whole": "Źródło tylko z dokumentem (gdzie jest, jego treść)",
   "log.setting.name.queue.sameBook": "Zadania jednej księgi po kolei",
   "log.setting.name.search.ageMargin": "Margines lat przy wyszukiwaniu",
   "log.setting.name.books.minTasks": "Zadania, po których księga jest proponowana do pobrania",

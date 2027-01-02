@@ -235,7 +235,7 @@ export const TREE_FIELDS = {
   mode: "-", demo: "-", migratedWith: "-", agent: "-", models: "-", briefBudget: "-", gedcomFor: "-", gedcomLiving: "-", stromVersion: "-",
   runMinutes: "-", webPerHost: "-", readParallel: "-", queueStrategy: "-", queueOffLine: "-", queueOffLineShare: "-", queueSuggestLines: "-",
   queueSuggestTasks: "-", queueSuggestPersons: "-", queueSuggestAgainDays: "-", booksMinTasks: "-", syncImportAsk: "-", searchAgeMargin: "-",
-  queueSameBook: "-", experimentsHistoryPace: "-", experimentsHistoryMode: "-", historyKinds: "-", census: "-", excerptsQuality: "-",
+  sourceWhole: "-", queueSameBook: "-", experimentsHistoryPace: "-", experimentsHistoryMode: "-", historyKinds: "-", census: "-", excerptsQuality: "-",
   excerptsFor: "-", excerptsMb: "-", settled: "-", fixes: "-", handover: "-",
 } as const satisfies Fields<TreeConfig>;
 

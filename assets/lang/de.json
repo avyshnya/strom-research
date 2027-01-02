@@ -4653,6 +4653,7 @@
   "log.setting.name.queue.offLineShare": "Anteil der Arbeit an Familien außerhalb des Stammbaums",
   "log.setting.name.queue.suggestLines": "Vorschläge neuer Forschungslinien",
   "log.setting.name.queue.suggestTasks": "Höchstens vorgeschlagene Aufgaben",
+  "log.setting.name.source.whole": "Quelle nur mit ihrem Dokument (wo es ist, sein Wortlaut)",
   "log.setting.name.queue.sameBook": "Aufgaben eines Buches nacheinander",
   "log.setting.name.search.ageMargin": "Spielraum der Jahre bei der Suche",
   "log.setting.name.books.minTasks": "Aufgaben, ab denen ein Buch zum Herunterladen angeboten wird",

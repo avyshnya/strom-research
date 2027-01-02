@@ -3,6 +3,7 @@
 import { bookLinkOf, imagePageFor, type BookLink } from "../core/imagepages.ts";
 import { stricterThanList } from "../core/floor.ts";
 import { opLine } from "../core/proposals.ts";
+import { putOutside, stateNote } from "../core/outside.ts";
 import { browserOnlyAccess, browserOnlyArchive } from "../core/byhand.ts";
 import { OFF_MAP_HOW, offMapLine, placesOffMap } from "../core/places.ts";
 import { addPlaceName, nameWithSyntax, otherNames, parseAltName, personsHand } from "../core/placeid.ts";
@@ -134,6 +135,7 @@ function editFields<T extends Source | Repository | RecordSet | Place>(
   const id = requireRecord<T>(tree, ref, type).id;
   const given = Object.entries(fields).filter(([, v]) => v !== undefined && !(Array.isArray(v) && v.length === 0));
   const note = str(opts.note);
+  if (note) stateNote(tree, id, note);
   const reason = str(opts.reason);
   return update<T>(
     tree,
@@ -215,6 +217,21 @@ function matches(text: string | undefined, q: string): boolean {
 
 // ── sources ────────────────────────────────────────────────────────────────
 
+/** So much of a record's own words at least. */
+const SAID_LEAST = 10;
+
+/**
+ * source.whole yes: a source is written with its document — where it is (a link; a call number with the image, folio or
+ * number; a place in a book of the research; an image or file the research holds) and what it says. Refused else: who
+ * reads it later could neither open it nor check it.
+ */
+function wholeSource(s: { kind: string; url?: string | undefined; callNumber?: string | undefined; locator?: string | undefined; folio?: string | undefined; image?: string | undefined; book: boolean; held: boolean; text: string }): void {
+  const spot = s.image || s.folio || /\d/u.test(s.locator ?? "");
+  const where = !!s.url || s.held || s.kind === "family-memory" || (!!spot && (!!s.callNumber || s.book || !!s.locator));
+  const missing = [...(where ? [] : ["where the document is (--url, or --call-number / --recordset with --image, --folio or --locator)"]), ...(s.text.trim().length >= SAID_LEAST ? [] : ["what it says, word for word (--transcript)"])];
+  if (missing.length) throw new UsageError(`a source of this tree is written with its document: ${missing.join("; ")} — nothing written`, { code: "source.body", hint: "open the document and take both from it (strom help source add)" });
+}
+
 /** A list longer than this ends with the filters that make it shorter. */
 const LONG_LIST = 30;
 
@@ -284,6 +301,8 @@ register(
       const filled = str(opts.url)
         ? undefined
         : filledPage(tree, { recordset: opts.recordset ? normId(opts.recordset as string) : undefined, locator: str(opts.locator), image: str(opts.image), ...(media.length ? { media } : {}), ...(clips.length ? { clips } : {}) });
+      if (str(opts.note)) stateNote(tree, "S0", str(opts.note)!);
+      if (ctx.settings.wholeSources(tree.config)) wholeSource({ kind, url: str(opts.url) ?? filled?.url, callNumber: str(opts["call-number"]) ?? book?.callNumber, locator: str(opts.locator), folio: str(opts.folio), image: str(opts.image), book: !!book, held: media.length > 0 || !!opts.input, text: [transcript, textOpt(opts.translation, readText(ctx))].filter(Boolean).join(" ") });
       const src = create<Source>(
         tree,
         "source",
@@ -1370,3 +1389,27 @@ function retractedData(s: Source): { retracted: { at: string; reason: string; de
     },
   };
 }
+
+register({
+  path: ["source", "outside"],
+  summary: "Say that a source read is of nobody in the tree: whom it was compared with and what does not agree",
+  group: "sources",
+  tree: true,
+  writes: true,
+  description:
+    "The source stays, cited by nothing, with a note that says so: nobody takes it up again as not worked out. Refused\n" +
+    "where somebody of the tree cites it (strom uncite first). Nobody of that surname in the tree: --nobody, which strom\n" +
+    "looks up itself. Taken back: strom note retract.",
+  args: [{ name: "source", description: "source ID (S0001)", required: true }],
+  options: [
+    { name: "compared", type: "string", multiple: true, value: "<P…>", description: "the person of the tree it was compared with (repeatable)" },
+    { name: "nobody", type: "string", multiple: true, value: "<surname>", description: "a surname of the record nobody in the tree has (repeatable)" },
+    { name: "why", type: "string", value: "<text>", description: "what does not agree: the year, the father, the village" },
+  ],
+  examples: ['strom source outside S0008 --compared P0001 --why "another father, born twenty years later"'],
+  run(ctx, { args, opts }) {
+    const tree = ctx.tree();
+    const got = putOutside(tree, normId(args[0]!, "source"), { compared: csvOpt(opts.compared).map((p) => normId(p, "person")), nobody: listOpt(opts.nobody), why: str(opts.why) });
+    return { text: `${got.source} ${got.note}`, data: got };
+  },
+});
