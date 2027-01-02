@@ -6104,7 +6104,7 @@ function planned(
         }
       }
       // a military service of ours entered on a web site comes back as an event of its own of that name: the same one
-      const service = !before && f.kind === "EVEN" && isService(f) ? our.find((o) => !!o.id && eventById(tree, o.id, owner.person ?? owner.family)?.kind === "MILI" && o.date === f.date && !used.has(factKey(o))) : undefined;
+      const service = incoming.foreign && !before && f.kind === "EVEN" && isService(f) ? our.find((o) => !!o.id && eventById(tree, o.id, owner.person ?? owner.family)?.kind === "MILI" && o.date === f.date && !used.has(factKey(o))) : undefined;
       if (service) {
         take(f, service);
         used.add(factKey(service));
